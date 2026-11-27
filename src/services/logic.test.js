@@ -99,3 +99,19 @@ describe('statistiques', () => {
     expect(cpp).toBeCloseTo(320 / 14, 5);
   });
 });
+
+import { templateFor } from '../three/garments3d.js';
+
+describe('patrons 3D', () => {
+  it('choisit le bon patron selon la catégorie', () => {
+    expect(templateFor(G.vet_003)).toMatchObject({ kind: 'haut', sleeves: 'courtes' });
+    expect(templateFor(G.vet_001)).toMatchObject({ kind: 'haut', sleeves: 'longues' });
+    expect(templateFor(G.vet_009)).toMatchObject({ kind: 'veste', hem: 0.3 });
+    expect(templateFor(G.vet_010)).toMatchObject({ kind: 'veste', hem: 0.45 });
+    expect(templateFor(G.vet_006)).toMatchObject({ kind: 'bas' });
+    expect(templateFor(G.vet_011)).toMatchObject({ kind: 'chaussures' });
+    expect(templateFor(G.vet_014)).toMatchObject({ kind: 'echarpe' });
+    expect(templateFor({ categorie: 'Bas', sous_categorie: 'Jupe' })).toMatchObject({ kind: 'jupe' });
+    expect(templateFor({ categorie: 'Accessoires', sous_categorie: 'Montre' })).toBeNull();
+  });
+});

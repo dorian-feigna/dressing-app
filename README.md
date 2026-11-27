@@ -34,6 +34,7 @@ dressing-app/
    │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition)
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
+   ├─ three/ body.js · garments3d.js · textureLayout.js   # mannequin, patrons 3D de vêtements, projection des photos
    ├─ lib/ color.js · format.js · image.js
    ├─ components/                       # UI, canevas flat-lay, Mannequin3D (Three.js), RetouchEditor, sélecteurs, météo
    └─ views/                            # Dressing, Ajouter, Styliste, Studio, Calendrier, Statistiques, Essayage, Réglages

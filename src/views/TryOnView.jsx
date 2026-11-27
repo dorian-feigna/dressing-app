@@ -1,5 +1,6 @@
 // Essayage virtuel.
-//  • Mode Basique (illimité, local) : mannequin 3D paramétrable (Three.js) habillé des pièces détourées.
+//  • Mode Basique (illimité, local) : mannequin 3D paramétrable (Three.js) habillé de patrons 3D de vêtements
+//    texturés avec les photos de face et de dos, orientable à 360°.
 //  • Mode Pro (photoréaliste, 0 €) : pack prêt à l'emploi — planche PNG des pièces + photo de référence
 //    (stockée uniquement sur l'appareil) + prompt optimisé pour Gemini (abonnement Gemini Plus) ou un espace
 //    Hugging Face gratuit (IDM-VTON).
@@ -15,7 +16,7 @@ import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { RuleBadges } from '../components/Outfit.jsx';
 import { Button, Empty, IconButton, SectionTitle, Segmented, Spinner, cx } from '../components/ui.jsx';
-import { IconCopy, IconDownload, IconExternal, IconImage, IconShare, IconZoomFit } from '../components/Icons.jsx';
+import { IconCopy, IconDownload, IconExternal, IconImage, IconRotate, IconShare, IconZoomFit } from '../components/Icons.jsx';
 
 // Three.js n'est chargé qu'à l'ouverture de la cabine (≈ 600 Ko)
 const Mannequin3D = lazy(() => import('../components/Mannequin3D.jsx'));
@@ -29,7 +30,8 @@ export function TryOnView({ params }) {
   const morpho = settings.mannequin;
   const [mode, setMode] = useState('basique');
   const [ids, setIds] = useState(params?.vetements || []);
-  const [adjust, setAdjust] = useState({}); // { [id]: { dy, dx, scale } } en fractions de la hauteur
+  const [adjust, setAdjust] = useState({}); // { [id]: { ampleur, longueur } } en fractions de la hauteur
+  const [spin, setSpin] = useState(false);
   const [selected, setSelected] = useState(null);
   const [picker, setPicker] = useState(false);
   const viewer = useRef(null);
@@ -40,7 +42,7 @@ export function TryOnView({ params }) {
   useEffect(() => { if (selected && !ids.includes(selected)) setSelected(null); }, [ids, selected]);
 
   const setMorpho = (k, v) => updateSettings({ ...settings, mannequin: { ...morpho, [k]: v } });
-  const adj = (selected && adjust[selected]) || { dy: 0, dx: 0, scale: 1 };
+  const adj = (selected && adjust[selected]) || { ampleur: 0, longueur: 0 };
   const setAdj = (k, v) => setAdjust((a) => ({ ...a, [selected]: { ...adj, [k]: v } }));
 
   return (
@@ -57,15 +59,16 @@ export function TryOnView({ params }) {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="dr-stage relative overflow-hidden rounded-dr-xl border border-line">
             <Suspense fallback={<div className="flex h-[70vh] items-center justify-center"><Spinner className="h-6 w-6" /></div>}>
-              <Mannequin3D ref={viewer} morpho={body} finition={morpho.finition || FINITIONS[0].color} pieces={pieces} adjustments={adjust}
+              <Mannequin3D ref={viewer} morpho={body} finition={morpho.finition || FINITIONS[0].color} pieces={pieces} adjustments={adjust} autoRotate={spin}
                 getImageUrl={getImageUrl} className="h-[68vh] min-h-[460px] w-full cursor-grab active:cursor-grabbing" />
             </Suspense>
             <div className="absolute right-3 top-3 flex gap-1">
+              <IconButton label={spin ? 'Arrêter la rotation' : 'Rotation automatique 360°'} active={spin} className={spin ? '' : 'dr-glass'} onClick={() => setSpin((v) => !v)}><IconRotate size={17} /></IconButton>
               <IconButton label="Recentrer la vue" className="dr-glass" onClick={() => viewer.current?.resetView()}><IconZoomFit size={17} /></IconButton>
               <IconButton label="Exporter en PNG" className="dr-glass" disabled={!pieces.length}
                 onClick={async () => downloadBlob(await viewer.current.exportPNG(), 'essayage-3d.png')}><IconDownload size={17} /></IconButton>
             </div>
-            <p className="pointer-events-none absolute bottom-3 left-0 right-0 text-center text-[11px] text-faint">Glisser pour tourner · molette ou pincement pour zoomer</p>
+            <p className="pointer-events-none absolute bottom-3 left-0 right-0 text-center text-[11px] text-faint">Glisser pour tourner à 360° · molette ou pincement pour zoomer</p>
           </div>
 
           <div className="space-y-4">
@@ -82,12 +85,11 @@ export function TryOnView({ params }) {
                 </div>
                 {selected ? (
                   <>
-                    <Slider label="Hauteur" value={adj.dy} min={-0.12} max={0.12} step={0.002} onChange={(v) => setAdj('dy', v)} format={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 178)} cm`} />
-                    <Slider label="Taille" value={adj.scale} min={0.6} max={1.5} step={0.01} onChange={(v) => setAdj('scale', v)} format={(v) => `${Math.round(v * 100)} %`} />
-                    <Slider label="Décalage latéral" value={adj.dx} min={-0.08} max={0.08} step={0.002} onChange={(v) => setAdj('dx', v)} format={(v) => `${Math.round(v * 178)} cm`} />
-                    <Button variant="ghost" size="sm" onClick={() => setAdjust((a) => ({ ...a, [selected]: { dy: 0, dx: 0, scale: 1 } }))}>Réinitialiser cette pièce</Button>
+                    <Slider label="Ampleur" value={adj.ampleur} min={-0.008} max={0.04} step={0.001} onChange={(v) => setAdj('ampleur', v)} format={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 178)} cm`} />
+                    <Slider label="Longueur" value={adj.longueur} min={-0.12} max={0.12} step={0.002} onChange={(v) => setAdj('longueur', v)} format={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 178)} cm`} />
+                    <Button variant="ghost" size="sm" onClick={() => setAdjust((a) => ({ ...a, [selected]: { ampleur: 0, longueur: 0 } }))}>Réinitialiser cette pièce</Button>
                   </>
-                ) : <p className="text-[12px] text-muted">Sélectionne une pièce pour corriger sa position ou sa taille.</p>}
+                ) : <p className="text-[12px] text-muted">Sélectionne une pièce pour ajuster son ampleur ou sa longueur. Les pièces sans photo de dos utilisent leur tissu au dos.</p>}
               </div>
             )}
 

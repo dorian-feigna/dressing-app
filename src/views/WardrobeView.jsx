@@ -1,11 +1,12 @@
 // Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage, analyse IA et retouche.
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { CATEGORIES, COUPES, FORMALITES, SAISONS, SOUS_TONS, sanitizeGarment } from '../data/schema.js';
 import { daysBetween, formatDateShort, formatEUR, formatNumber, todayISO } from '../lib/format.js';
 import { normalize } from '../lib/color.js';
 import { analyzeGarment } from '../services/ai.js';
+import { processGarmentPhoto } from '../services/backgroundRemoval.js';
 import { isAIReady } from '../services/settings.js';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
@@ -163,7 +164,8 @@ export function WardrobeView({ navigate }) {
 }
 
 function GarmentDetail({ id, onClose }) {
-  const { garmentsById, updateGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment } = useDressing();
+  const { garmentsById, updateGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage } = useDressing();
+  const backInput = useRef(null);
   const garment = garmentsById[id];
   const [draft, setDraft] = useState(() => ({ ...garment }));
   const [busy, setBusy] = useState('');
@@ -209,6 +211,21 @@ function GarmentDetail({ id, onClose }) {
     }
   }
 
+  async function addBack(file) {
+    if (!file) return;
+    setBusy('dos');
+    try {
+      const img = settings.images;
+      const out = await processGarmentPhoto(file, { model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure });
+      await setBackImage(garment, out.blob, out.ext);
+      notify('Photo du dos enregistrée : le vêtement 3D l\u2019utilise désormais.');
+    } catch (e) {
+      notify(`Photo du dos non traitée : ${e.message}`, 'error');
+    } finally {
+      setBusy('');
+    }
+  }
+
   async function wearToday() {
     const existing = entries.find((e) => e.date === today);
     const base = existing?.statut === 'porte' ? existing : { date: today, statut: 'porte', tenue_id: null, vetements: [], note: existing?.note || '' };
@@ -249,6 +266,14 @@ function GarmentDetail({ id, onClose }) {
             {isAIReady(settings) && (
               <Button variant="secondary" size="sm" disabled={!!busy} onClick={analyze}>{busy === 'ia' ? <Spinner /> : <IconSparkle size={15} />} Analyser</Button>
             )}
+          </div>
+          <div className="mt-3 flex items-center gap-3 rounded-dr-lg border border-line p-2.5">
+            <div className="dr-stage flex h-16 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-line p-1">
+              {garment.image_dos_path ? <GarmentImage garment={{ ...garment, image_path: garment.image_dos_path }} flat className="h-full w-full" /> : <span className="text-[11px] text-faint">Dos</span>}
+            </div>
+            <div className="min-w-0 flex-1 text-[12px] text-muted">{garment.image_dos_path ? 'Photo du dos utilisée pour le vêtement 3D.' : 'Pas de photo du dos : le dos 3D reprend le tissu.'}</div>
+            <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => backInput.current.click()}>{busy === 'dos' ? <Spinner /> : null}{garment.image_dos_path ? 'Remplacer' : 'Ajouter'}</Button>
+            <input ref={backInput} type="file" accept="image/*" className="hidden" onChange={(e) => { addBack(e.target.files[0]); e.target.value = ''; }} />
           </div>
           <p className="mt-3 text-[12px] text-faint">{garment.id} · ajoutée le {formatDateShort(garment.date_ajout)}</p>
         </div>

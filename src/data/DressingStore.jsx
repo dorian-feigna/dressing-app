@@ -127,12 +127,28 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
         full.masque_path = `./originals/${item.id}_masque.png`;
         uploads.push([full.original_path, extras.sourceBlob], [full.masque_path, extras.maskBlob]);
       }
+      if (extras.backBlob) {
+        full.image_dos_path = `./images/${item.id}_dos.${extras.backExt || 'webp'}`;
+        urlCache.current.set(full.image_dos_path, URL.createObjectURL(extras.backBlob));
+        uploads.push([full.image_dos_path, extras.backBlob]);
+      }
       for (const [path, b] of uploads) {
         adapter.putImage(path, b)
           .then(() => setPending(adapter.pendingCount()))
           .catch((e) => notify(`Fichier non envoyé (${path}) : ${e.message}`, 'error'));
       }
       await dispatch({ collection: 'dressing', type: 'garment.add', payload: { item: full } });
+    },
+    /** Ajoute ou remplace la photo du dos d'une pièce (habillage du dos en 3D). */
+    async setBackImage(garment, blob, ext = 'webp') {
+      const path = garment.image_dos_path || `./images/${garment.id}_dos.${ext}`;
+      const old = urlCache.current.get(path);
+      if (old) URL.revokeObjectURL(old);
+      urlCache.current.set(path, URL.createObjectURL(blob));
+      await adapter.putImage(path, blob);
+      setImgVersion((v) => v + 1);
+      if (!garment.image_dos_path) await dispatch({ collection: 'dressing', type: 'garment.update', payload: { id: garment.id, patch: { image_dos_path: path } } });
+      setPending(adapter.pendingCount());
     },
     /** Remplace la découpe d'une pièce après retouche (et met à jour source + masque conservés). */
     async retouchGarment(garment, { blob, sourceBlob, maskBlob, hex }) {

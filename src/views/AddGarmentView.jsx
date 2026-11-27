@@ -31,7 +31,11 @@ export function AddGarmentView({ navigate }) {
   const [touched, setTouched] = useState(() => new Set()); // champs modifiés à la main (protégés de l'IA)
   const [ai, setAi] = useState({ running: false, message: '', failed: false });
   const [deferToClaude, setDeferToClaude] = useState(false);
-  const [retouching, setRetouching] = useState(false);
+  const [retouching, setRetouching] = useState(null); // 'face' | 'dos' | null
+  const [back, setBack] = useState(null); // photo du dos : { blob, url, ext, source, mask }
+  const [backBusy, setBackBusy] = useState(false);
+  const backInput = useRef(null);
+  const backCamera = useRef(null);
   const nativeInput = useRef(null);
   const galleryInput = useRef(null);
 
@@ -66,6 +70,21 @@ export function AddGarmentView({ navigate }) {
     }
   }
 
+  /** Photo du dos : même traitement local (détourage, finition), sans appel à l'IA. */
+  async function handleBack(file) {
+    if (!file) return;
+    setBackBusy(true);
+    try {
+      const img = settings.images;
+      const out = await processGarmentPhoto(file, { removeBg, model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure });
+      setBack((prev) => { if (prev?.url) URL.revokeObjectURL(prev.url); return { ...out, url: URL.createObjectURL(out.blob) }; });
+    } catch (e) {
+      notify(`Photo du dos non traitée : ${e.message}`, 'error');
+    } finally {
+      setBackBusy(false);
+    }
+  }
+
   async function runAnalysis(blob) {
     setAi({ running: true, message: '', failed: false });
     try {
@@ -97,21 +116,25 @@ export function AddGarmentView({ navigate }) {
     const extras = settings.images.keepOriginals
       ? { sourceBlob: await encodeSource(result.source), maskBlob: await encodeMask(result.mask, result.source.width, result.source.height) }
       : {};
+    if (back) Object.assign(extras, { backBlob: back.blob, backExt: back.ext });
     await addGarment(item, result.blob, extras);
     notify(item.a_analyser ? `${item.nom || id} ajoutée : l'analyse IA sera relancée automatiquement.` : `${item.nom || id} ajoutée au dressing.`);
     setResult(null); setDraft(null); setDeferToClaude(false); setAi({ running: false, message: '', failed: false });
+    setBack((prev) => { if (prev?.url) URL.revokeObjectURL(prev.url); return null; });
     if (again) setStep('source'); else navigate('dressing');
   }
 
   if (retouching && result) {
+    const target = retouching === 'dos' ? back : result;
     return (
       <RetouchEditor
-        source={result.source} mask={result.mask}
-        onCancel={() => setRetouching(false)}
+        source={target.source} mask={target.mask}
+        onCancel={() => setRetouching(null)}
         onApply={async (out) => {
           // Le masque retouché devient la référence (enregistrement et éventuelle nouvelle retouche)
-          setResultFrom({ ...out, source: result.source, mask: out.mask });
-          setRetouching(false);
+          if (retouching === 'dos') setBack((prev) => { if (prev?.url) URL.revokeObjectURL(prev.url); return { ...out, url: URL.createObjectURL(out.blob), source: prev.source, mask: out.mask }; });
+          else setResultFrom({ ...out, source: result.source, mask: out.mask });
+          setRetouching(null);
         }}
       />
     );
@@ -133,7 +156,8 @@ export function AddGarmentView({ navigate }) {
           <div className="dr-card px-5 py-3"><Toggle checked={removeBg} onChange={setRemoveBg} label="Détourage automatique (traitement local, gratuit)" /></div>
           <ul className="space-y-1.5 text-[13px] text-muted">
             <li>Pose la pièce à plat sur un fond uni et contrasté, à la lumière du jour.</li>
-            <li>Cadre la pièce entière, sans la toucher aux bords.</li>
+            <li>Cadre la pièce entière, sans la toucher aux bords, manches écartées à 45°.</li>
+            <li>Puis retourne la pièce pour la photo du dos (même cadrage) : elle habille le dos du vêtement en 3D.</li>
             <li>Le premier détourage télécharge le modèle (quelques dizaines de Mo), ensuite tout est en cache.</li>
           </ul>
         </div>
@@ -159,13 +183,32 @@ export function AddGarmentView({ navigate }) {
             </div>
             <p className="mt-2 text-[12px] text-faint">{result.width} × {result.height} px · {result.ext.toUpperCase()} · {Math.round(result.blob.size / 1024)} Ko</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setRetouching(true)}><IconBrush size={15} /> Retoucher le détourage</Button>
+              <Button variant="secondary" size="sm" onClick={() => setRetouching('face')}><IconBrush size={15} /> Retoucher le détourage</Button>
               {isAIReady(settings) && (
                 <Button variant="secondary" size="sm" disabled={ai.running} onClick={() => runAnalysis(result.blob)}>
                   {ai.running ? <Spinner /> : <IconSparkle size={15} />} {ai.running ? 'Analyse…' : 'Analyser'}
                 </Button>
               )}
               <Button variant="ghost" size="sm" onClick={() => { setStep('source'); setResult(null); }}><IconRotate size={15} /> Reprendre</Button>
+            </div>
+            <div className="mt-5 rounded-dr-lg border border-line p-3">
+              <div className="flex items-center gap-3">
+                <div className="dr-checker flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-line p-1">
+                  {backBusy ? <Spinner /> : back ? <img src={back.url} alt="Dos" className="max-h-full max-w-full object-contain" /> : <span className="text-[11px] text-faint">Dos</span>}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium">Photo du dos</div>
+                  <div className="text-[12px] text-muted">{back ? 'Utilisée pour le dos du vêtement 3D.' : 'Recommandée : sans elle, le dos du vêtement 3D reprend le tissu de la face.'}</div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="secondary" disabled={backBusy} onClick={() => backCamera.current.click()}><IconCamera size={14} /> Photo</Button>
+                    <Button size="sm" variant="secondary" disabled={backBusy} onClick={() => backInput.current.click()}><IconImage size={14} /> Galerie</Button>
+                    {back && <Button size="sm" variant="ghost" onClick={() => setRetouching('dos')}><IconBrush size={14} /> Retoucher</Button>}
+                    {back && <Button size="sm" variant="ghost" onClick={() => setBack(null)}>Retirer</Button>}
+                  </div>
+                </div>
+              </div>
+              <input ref={backCamera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleBack(e.target.files[0]); e.target.value = ''; }} />
+              <input ref={backInput} type="file" accept="image/*" className="hidden" onChange={(e) => { handleBack(e.target.files[0]); e.target.value = ''; }} />
             </div>
             <div className="mt-5 border-t border-line pt-4">
               <Toggle checked={deferToClaude} onChange={setDeferToClaude} label="Compléter la fiche plus tard (IA ou Claude Desktop)" />

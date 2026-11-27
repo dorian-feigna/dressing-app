@@ -104,18 +104,50 @@ import { templateFor } from '../three/garments3d.js';
 
 describe('patrons 3D', () => {
   it('choisit le bon patron selon la catégorie', () => {
-    expect(templateFor(G.vet_003)).toMatchObject({ kind: 'haut', sleeves: 'courtes' });
-    expect(templateFor(G.vet_001)).toMatchObject({ kind: 'haut', sleeves: 'longues' });
+    // Hauts et bas : forme de base du catalogue, déduite si la fiche n'en a pas
+    expect(templateFor(G.vet_003)).toMatchObject({ kind: 'forme', forme: { id: 'tshirt', manches: 'courtes' } });
+    expect(templateFor(G.vet_001)).toMatchObject({ kind: 'forme', forme: { id: 'pull-rond', manches: 'longues' } });
+    expect(templateFor({ ...G.vet_001, forme: 'pull-roule' }).forme.id).toBe('pull-roule');
+    expect(templateFor({ ...G.vet_001, forme: 'slim' }).forme.id).toBe('pull-rond'); // forme d'une autre catégorie ignorée
     // Les ourlets dépendent des repères du corps (procédural ou modèle homme / femme)
     const L = { crotch: 0.468, knee: 0.3, ankle: 0.06 };
     const manteau = templateFor(G.vet_009), veste = templateFor(G.vet_010);
     expect(manteau).toMatchObject({ kind: 'veste', long: true });
     expect(manteau.hem(L)).toBeCloseTo(0.3);
     expect(veste.hem(L)).toBeCloseTo(0.45);
-    expect(templateFor(G.vet_006)).toMatchObject({ kind: 'bas' });
+    expect(templateFor(G.vet_006)).toMatchObject({ kind: 'forme', forme: { id: 'droit' } });
     expect(templateFor(G.vet_011)).toMatchObject({ kind: 'chaussures' });
     expect(templateFor(G.vet_014)).toMatchObject({ kind: 'echarpe' });
-    expect(templateFor({ categorie: 'Bas', sous_categorie: 'Jupe' })).toMatchObject({ kind: 'jupe' });
+    expect(templateFor({ categorie: 'Bas', sous_categorie: 'Jupe' }).forme.famille).toBe('jupe');
     expect(templateFor({ categorie: 'Accessoires', sous_categorie: 'Montre' })).toBeNull();
+  });
+});
+
+import { FORMES, LONGUEURS, inferForme } from '../data/formes.js';
+
+describe('formes de base', () => {
+  it('catalogue cohérent : longueurs connues, identifiants uniques', () => {
+    expect(new Set(FORMES.map((f) => f.id)).size).toBe(FORMES.length);
+    FORMES.forEach((f) => expect(LONGUEURS[f.longueur]).toBeTypeOf('function'));
+  });
+  it('déduction locale depuis la sous-catégorie, le nom et la coupe', () => {
+    expect(inferForme(G.vet_002)).toBe('chemise-ajustee');
+    expect(inferForme(G.vet_004)).toBe('pull-camionneur');
+    expect(inferForme(G.vet_005)).toBe('carotte'); // pantalon à pinces, coupe droite
+    expect(inferForme(G.vet_007)).toBe('chino');
+    expect(inferForme(G.vet_008)).toBe('cargo');
+    expect(inferForme({ categorie: 'Bas', sous_categorie: 'Jean', nom: 'Jean skinny', coupe: 'Ajustée' })).toBe('slim');
+    expect(inferForme({ categorie: 'Hauts', sous_categorie: 'Sweat', nom: 'Sweat à capuche' })).toBe('hoodie');
+    expect(inferForme({ categorie: 'Chaussures' })).toBeNull();
+  });
+});
+
+import { sanitizeGarment } from '../data/schema.js';
+
+describe('forme dans la fiche', () => {
+  it('sanitizeGarment ne garde qu’une forme valide pour la catégorie', () => {
+    expect(sanitizeGarment({ categorie: 'Bas', forme: 'large' }).forme).toBe('large');
+    expect(sanitizeGarment({ categorie: 'Bas', forme: 'pull-rond' }).forme).toBeNull();
+    expect(sanitizeGarment({ categorie: 'Chaussures', forme: 'slim' }).forme).toBeNull();
   });
 });

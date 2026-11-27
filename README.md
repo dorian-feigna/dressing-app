@@ -24,6 +24,7 @@ dressing-app/
    ├─ data/
    │  ├─ schema.js                      # schémas, listes de valeurs, normalisation
    │  ├─ profile.js                     # profil : sexes, finitions, bornes de morphologie, normalisation
+   │  ├─ formes.js                      # catalogue des formes de base 3D (aisances, longueurs, cols) + déduction
    │  ├─ operations.js                  # mutations pures sérialisables (fusion, rejeu hors ligne)
    │  ├─ DressingStore.jsx              # état React + actions métier
    │  ├─ idb.js                         # IndexedDB (images)
@@ -43,7 +44,9 @@ dressing-app/
    │  ├─ bodyPrepare.js                 # préparation hors ligne : segmentation, proportions, pose (bras près du corps), repères
    │  ├─ bodyCodec.js                   # format binaire compact des corps
    │  ├─ body.js                        # exécution : chargement, morphologie, mesures pour les patrons
-   │  ├─ garments3d.js · geometry.js    # patrons 3D de vêtements, primitives (loft, ellipsoïde)
+   │  ├─ polar.js                       # sections polaires du corps déformé (moule des vêtements)
+   │  ├─ molded.js                      # vêtements moulés : hauts, bas, jupes, vestes, robes, cols, manches, poches
+   │  ├─ garments3d.js · geometry.js    # assemblage + textures face / dos, chaussures et accessoires
    │  └─ textureLayout.js               # projection des photos face / dos
    ├─ lib/ color.js · format.js · image.js
    ├─ components/                       # UI, canevas flat-lay, Mannequin3D (Three.js), RetouchEditor (chargé à la demande), sélecteurs, météo

@@ -1,10 +1,18 @@
 // Formulaire de fiche technique (ajout et édition).
 
+import { Suspense, lazy, useState } from 'react';
 import { CATEGORIES, COUPES, FORMALITES, MOTIFS, SAISONS, SOUS_CATEGORIES, SOUS_TONS } from '../data/schema.js';
+import { FORMES_PAR_ID, formesDe, inferForme } from '../data/formes.js';
 import { nameFromHex, undertoneFromHex } from '../lib/color.js';
-import { Chip, Field, Select } from './ui.jsx';
+import { Button, Chip, Field, Select, Spinner } from './ui.jsx';
 
-export function GarmentForm({ value, onChange }) {
+const FormePreview = lazy(() => import('./FormePreview.jsx').then((m) => ({ default: m.FormePreview })));
+
+/** previewImageUrl : résolveur d'images pour l'aperçu 3D d'une pièce non enregistrée (écran d'ajout). */
+export function GarmentForm({ value, onChange, previewImageUrl }) {
+  const [preview, setPreview] = useState(false);
+  const formes = formesDe(value.categorie);
+  const auto = FORMES_PAR_ID[inferForme(value)];
   const set = (k) => (v) => onChange({ ...value, [k]: v });
   const toggleSaison = (s) => set('saisons')(value.saisons.includes(s) ? value.saisons.filter((x) => x !== s) : [...value.saisons, s]);
   const sousCats = SOUS_CATEGORIES[value.categorie] || [];
@@ -15,7 +23,7 @@ export function GarmentForm({ value, onChange }) {
         <input className="dr-input" value={value.nom} onChange={(e) => set('nom')(e.target.value)} placeholder="Pull col rond maille mérinos" />
       </Field>
       <Field label="Catégorie">
-        <Select value={value.categorie} onChange={(v) => onChange({ ...value, categorie: v, sous_categorie: '' })} options={CATEGORIES} />
+        <Select value={value.categorie} onChange={(v) => onChange({ ...value, categorie: v, sous_categorie: '', forme: null })} options={CATEGORIES} />
       </Field>
       <Field label="Sous-catégorie">
         <input className="dr-input" list="dr-souscats" value={value.sous_categorie} onChange={(e) => set('sous_categorie')(e.target.value)} />
@@ -38,6 +46,22 @@ export function GarmentForm({ value, onChange }) {
       </Field>
       <Field label="Matière"><input className="dr-input" value={value.matiere} onChange={(e) => set('matiere')(e.target.value)} placeholder="Laine mérinos" /></Field>
       <Field label="Coupe"><Select value={value.coupe} onChange={set('coupe')} options={COUPES} /></Field>
+      {formes.length > 0 && (
+        <Field label="Forme 3D" className="col-span-2" hint={`Forme de base du vêtement sur le mannequin. Automatique : déduite de la sous-catégorie, du nom et de la coupe${auto ? ` (${auto.label})` : ''}.`}>
+          <div className="flex gap-2">
+            <Select className="flex-1" value={value.forme || ''} onChange={(v) => onChange({ ...value, forme: v || null })}
+              options={[{ value: '', label: `Automatique${auto ? ` — ${auto.label}` : ''}` }, ...formes.map((f) => ({ value: f.id, label: `${f.label} — ${f.description}` }))]} />
+            <Button variant="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Masquer' : 'Aperçu 3D'}</Button>
+          </div>
+          {preview && (
+            <div className="mt-3">
+              <Suspense fallback={<div className="flex h-[340px] items-center justify-center"><Spinner /></div>}>
+                <FormePreview garment={value} getImageUrl={previewImageUrl} />
+              </Suspense>
+            </div>
+          )}
+        </Field>
+      )}
       <Field label="Formalité">
         <Select value={String(value.formalite ?? 3)} onChange={(v) => set('formalite')(Number(v))} options={FORMALITES.map((f) => ({ value: String(f.v), label: `${f.v} · ${f.label}` }))} />
       </Field>

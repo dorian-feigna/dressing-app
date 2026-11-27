@@ -10,6 +10,7 @@ import { AIError, geminiGenerate } from './gemini.js';
 import { compatGenerate } from './openaiCompat.js';
 import { blobToBase64 } from '../lib/image.js';
 import { CATEGORIES, COUPES, MOTIFS, SAISONS, SOUS_CATEGORIES, sanitizeGarment } from '../data/schema.js';
+import { formesDe } from '../data/formes.js';
 
 export const RETRY_DELAYS = [1500, 4000, 9000];
 const RETRYABLE = (s) => s === 0 || s === 408 || s === 429 || s >= 500;
@@ -99,12 +100,13 @@ export async function analyzeGarment(settings, blob, { onStatus, signal } = {}) 
   "motif": un parmi ${JSON.stringify(MOTIFS)} ou autre terme précis,
   "matiere": "matière la plus probable (ex. Laine mérinos, Denim brut, Coton oxford)",
   "coupe": un parmi ${JSON.stringify(COUPES)},
+  "forme": forme de base 3D la plus proche — si Hauts, un parmi ${JSON.stringify(formesDe('Hauts').map((f) => f.id))} ; si Bas, un parmi ${JSON.stringify(formesDe('Bas').map((f) => f.id))} ; sinon null,
   "saisons": sous-ensemble de ${JSON.stringify(SAISONS)},
   "formalite": entier de 1 (sport) à 5 (cérémonie)
 }
 Si un attribut est incertain, donne l'hypothèse la plus probable : ne laisse aucun champ vide.`;
   const { data, provider, model } = await callAI(settings, { text, images: [await imageInput(blob)], temperature: 0.2, onStatus, signal });
-  const allowed = ['nom', 'categorie', 'sous_categorie', 'couleur_principale', 'code_hex', 'sous_ton', 'motif', 'matiere', 'coupe', 'saisons', 'formalite'];
+  const allowed = ['nom', 'categorie', 'sous_categorie', 'couleur_principale', 'code_hex', 'sous_ton', 'motif', 'matiere', 'coupe', 'forme', 'saisons', 'formalite'];
   const raw = Object.fromEntries(Object.entries(data || {}).filter(([k]) => allowed.includes(k)));
   const clean = sanitizeGarment({ ...raw });
   return { patch: Object.fromEntries(allowed.filter((k) => k in raw).map((k) => [k, clean[k]])), provider, model };

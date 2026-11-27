@@ -230,7 +230,8 @@ export function AddGarmentView({ navigate }) {
                 </span>
               </div>
             )}
-            <GarmentForm value={draft} onChange={onFormChange} />
+            <GarmentForm value={draft} onChange={onFormChange}
+              previewImageUrl={async (p) => (p === draft.image_path ? result.url : null)} />
             <div className="mt-8 flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => save(true)}>Enregistrer et continuer</Button>
               <Button onClick={() => save(false)}>Enregistrer</Button>

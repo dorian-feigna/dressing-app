@@ -1,10 +1,11 @@
 // Corps homme / femme à l'exécution : chargement du fichier préparé (public/models/*.bin, voir
 // bodyPrepare.js et scripts/prepare-bodies.mjs), morphologie, puis mesure du corps déformé pour que les
-// patrons de vêtements (garments3d.js) s'ajustent exactement à ce corps.
+// vêtements (molded.js) sont moulés exactement sur ce corps.
 
 import * as THREE from 'three';
 import { PART, band } from './bodyPrepare.js';
 import { decodeBody } from './bodyCodec.js';
+import { buildPolar } from './polar.js';
 
 const cache = new Map();
 
@@ -56,68 +57,34 @@ export function morphBody(model, morpho) {
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   if (model.index) geometry.setIndex(new THREE.BufferAttribute(model.index, 1));
   geometry.computeVertexNormals();
-  return { geometry, keys: measure(pos, parts, L) };
+  return { geometry, keys: measure(pos, parts, L, model.index) };
 }
 
 // ------------------------------------------------------------------ mesures
-function smooth(keys, fields = ['rx', 'zf', 'zb']) {
-  return keys.map((k, i) => {
-    if (i === 0 || i === keys.length - 1) return k;
-    const o = { ...k };
-    for (const f of fields) o[f] = (keys[i - 1][f] + k[f] * 2 + keys[i + 1][f]) / 4;
-    return o;
-  });
-}
-
-/** Sections du corps déformé (buste, jambes, bras, pieds, tête) : gabarits des patrons de vêtements. */
-function measure(pos, parts, L) {
-  // Buste : centre z commun (tz) pour garder une coque continue
-  let tz = 0, tc = 0;
-  for (let i = 0; i < parts.length; i++) if (parts[i] === PART.torse) { tz += pos[i * 3 + 2]; tc++; }
-  tz /= tc;
-  const torso = [];
-  for (let y = L.crotch - 0.002; y <= L.neck + 0.004; y += 0.018) {
-    const b = band(pos, parts, PART.torse, y);
-    if (!b) continue;
-    torso.push({ y, rx: Math.max(0.03, (b.maxX - b.minX) / 2), cz: tz, zf: Math.max(0.02, b.maxZ - tz), zb: Math.max(0.02, tz - b.minZ) });
-  }
-  const limb = (part, yTop, yBot, step = 0.025) => {
-    const out = [];
-    for (let y = yTop; y >= yBot; y -= step) {
-      const b = band(pos, parts, part, y, 0.012);
-      if (!b) continue;
-      const cz = (b.maxZ + b.minZ) / 2;
-      out.push({ y, cx: (b.maxX + b.minX) / 2, cz, rx: Math.max(0.012, (b.maxX - b.minX) / 2), zf: Math.max(0.012, (b.maxZ - b.minZ) / 2), zb: Math.max(0.012, (b.maxZ - b.minZ) / 2) });
-    }
-    return smooth(out);
-  };
-  const legs = { [-1]: limb(PART.jambeD, L.crotch + 0.035, L.ankle - 0.01), [1]: limb(PART.jambeG, L.crotch + 0.035, L.ankle - 0.01) };
-  const arms = { [-1]: limb(PART.brasD, L.armTop - 0.01, L.wrist - 0.01, 0.02), [1]: limb(PART.brasG, L.armTop - 0.01, L.wrist - 0.01, 0.02) };
-  // Pieds : boîte des sommets de jambe sous la cheville ; tête : boîte des sommets de tête
+/**
+ * Mesures du corps déformé : repères (L), sections polaires (moule des vêtements, polar.js),
+ * pieds (chaussures), tête (bonnet) et cou (écharpe).
+ */
+function measure(pos, parts, L, index) {
   const foot = (part) => {
-    let a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
+    const a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < parts.length; i++) {
       if (parts[i] !== part || pos[i * 3 + 1] > L.ankle) continue;
       for (let k = 0; k < 3; k++) { a[k] = Math.min(a[k], pos[i * 3 + k]); b[k] = Math.max(b[k], pos[i * 3 + k]); }
     }
     return { cx: (a[0] + b[0]) / 2, cz: (a[2] + b[2]) / 2, rx: (b[0] - a[0]) / 2, h: b[1], rz: (b[2] - a[2]) / 2 };
   };
-  let ha = [Infinity, Infinity, Infinity], hb = [-Infinity, -Infinity, -Infinity];
+  const ha = [Infinity, Infinity, Infinity], hb = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < parts.length; i++) {
     if (parts[i] !== PART.tete || pos[i * 3 + 1] < L.neck + 0.02) continue;
     for (let k = 0; k < 3; k++) { ha[k] = Math.min(ha[k], pos[i * 3 + k]); hb[k] = Math.max(hb[k], pos[i * 3 + k]); }
   }
   const nb = band(pos, parts, PART.tete, L.neck + 0.01) || { minX: -0.035, maxX: 0.035, minZ: -0.035, maxZ: 0.035 };
-  const shoulderSec = torso.reduce((best, s) => (Math.abs(s.y - L.shoulder) < Math.abs(best.y - L.shoulder) ? s : best), torso[0]);
   return {
-    torso: smooth(torso),
-    leg: (s) => legs[s],
-    arm: (s) => arms[s],
-    sx: shoulderSec.rx,
-    neckR: (nb.maxX - nb.minX) / 2, neckCz: (nb.maxZ + nb.minZ) / 2,
+    L,
+    polar: buildPolar(pos, parts, index),
+    neckR: (nb.maxX - nb.minX) / 2,
     feet: { [-1]: foot(PART.jambeD), [1]: foot(PART.jambeG) },
     head: { cx: 0, cy: (ha[1] + hb[1]) / 2, cz: (ha[2] + hb[2]) / 2, rx: (hb[0] - ha[0]) / 2, ry: (hb[1] - ha[1]) / 2, rz: (hb[2] - ha[2]) / 2 },
-    L,
   };
 }
-

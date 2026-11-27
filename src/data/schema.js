@@ -2,6 +2,7 @@
 // à la main, par Claude Desktop ou par l'application centrale.
 
 import { DEFAULT_PROFIL, normalizeProfil } from './profile.js';
+import { validForme } from './formes.js';
 
 export const SCHEMA_VERSION = 1;
 
@@ -88,6 +89,7 @@ export function newGarment(id, extension = 'webp') {
     motif: 'Uni',
     matiere: '',
     coupe: 'Droite',
+    forme: null, // forme de base 3D (data/formes.js) ; null = déduite automatiquement
     saisons: [],
     formalite: 3,
     prix_achat: null,
@@ -104,6 +106,7 @@ export function sanitizeGarment(g) {
   if (!CATEGORIES.includes(out.categorie)) out.categorie = 'Hauts';
   if (!SOUS_TONS.includes(out.sous_ton)) out.sous_ton = 'neutre';
   if (!COUPES.includes(out.coupe)) out.coupe = 'Droite';
+  out.forme = validForme(out.forme, out.categorie);
   out.saisons = Array.isArray(out.saisons) ? out.saisons.filter((s) => SAISONS.includes(s)) : [];
   const f = Number(out.formalite);
   out.formalite = Number.isFinite(f) ? Math.min(5, Math.max(1, Math.round(f))) : 3;

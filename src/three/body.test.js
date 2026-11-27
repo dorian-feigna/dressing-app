@@ -34,9 +34,13 @@ describe('corps 3D', () => {
       const { L } = m;
       expect(L.ankle < L.knee && L.knee < L.crotch && L.crotch < L.hip && L.hip < L.waist && L.waist < L.shoulder && L.shoulder < L.neck).toBe(true);
       const { keys } = morphBody(m, { epaules: 1.1, tour_taille: 1.1, hanches: 1.1 });
-      expect(keys.torso.length).toBeGreaterThan(10);
-      expect(keys.leg(1).length).toBeGreaterThan(5);
-      expect(keys.arm(-1).length).toBeGreaterThan(5);
+      const { tronc, jambe, bras, cou } = keys.polar;
+      expect(tronc.rows.length).toBeGreaterThan(40);
+      expect(jambe[1].rows.length).toBeGreaterThan(30);
+      expect(bras[-1].rows.length).toBeGreaterThan(20);
+      expect(cou.rows.length).toBeGreaterThan(5);
+      // Le moule épouse le corps : toutes les sections sont renseignées et de rayon plausible
+      for (const st of [tronc, jambe[1], bras[1]]) for (const row of st.rows) for (const r of row.r) expect(r > 0 && r < 0.3).toBe(true);
     });
   }
 

@@ -2,6 +2,7 @@
 
 import { formatDateLong, seasonOf } from '../lib/format.js';
 import { colorimetryPromptText } from './colorimetry.js';
+import { FORMES } from '../data/formes.js';
 
 /** Dressing compact (jetons économisés) : seuls les attributs utiles au stylisme. */
 export function compactWardrobe(garments) {
@@ -54,7 +55,8 @@ export function claudeDesktopAnalyzePrompt() {
   return `Dans le dossier dressing-data (serveur MCP filesystem) :
 1. Lis styling_skill.xml (section <claude_desktop_protocol>) puis dressing.json.
 2. Pour chaque vêtement avec "a_analyser": true, ouvre son image (champ image_path) et complète les champs vides :
-   nom, categorie, sous_categorie, couleur_principale, code_hex, sous_ton, motif, matiere, coupe, saisons, formalite.
+   nom, categorie, sous_categorie, couleur_principale, code_hex, sous_ton, motif, matiere, coupe, saisons, formalite,
+   et "forme" (forme de base 3D) pour les Hauts et les Bas : ${FORMES.map((f) => `${f.id} (${f.categorie})`).join(', ')}.
    Si tu ne peux pas lire l'image, dis-le et ne devine pas.
 3. Passe "a_analyser" à false pour chaque fiche complétée, mets à jour updated_at et conserve le format exact du fichier.
 4. Liste-moi les fiches modifiées, puis rappelle-moi de pousser le dépôt.`;

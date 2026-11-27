@@ -8,6 +8,16 @@ export const COLLECTIONS = {
   dressing: { file: 'dressing.json', key: 'vetements' },
   tenues: { file: 'tenues.json', key: 'tenues' },
   journal: { file: 'journal_tenues.json', key: 'entrees' },
+  // Profil : objet unique (sexe, morphologie, colorimétrie) — la photo du visage n'y figure jamais
+  profil: { file: 'profil.json', key: 'profil', object: true },
+};
+
+/** Profil par défaut (morphologie 1 = proportions d'origine du modèle 3D). */
+export const DEFAULT_PROFIL = {
+  sexe: 'neutre',
+  morphologie: { taille: 178, epaules: 1, tour_taille: 1, hanches: 1 },
+  finition: null,
+  colorimetrie: null,
 };
 
 export const SKILL_FILE = 'styling_skill.xml';
@@ -44,13 +54,21 @@ export const OCCASIONS = [
 ];
 
 export function emptyDoc(collection) {
-  return { schema_version: SCHEMA_VERSION, updated_at: null, [COLLECTIONS[collection].key]: [] };
+  const c = COLLECTIONS[collection];
+  return { schema_version: SCHEMA_VERSION, updated_at: null, [c.key]: c.object ? structuredClone(DEFAULT_PROFIL) : [] };
 }
 
 /** Accepte un tableau nu (ancien format) ou un objet incomplet et renvoie un document conforme. */
 export function normalizeDoc(collection, raw) {
-  const key = COLLECTIONS[collection].key;
+  const { key, object } = COLLECTIONS[collection];
   if (!raw) return emptyDoc(collection);
+  if (object) {
+    const p = raw[key] && typeof raw[key] === 'object' && !Array.isArray(raw[key]) ? raw[key] : {};
+    return {
+      schema_version: raw.schema_version ?? SCHEMA_VERSION, updated_at: raw.updated_at ?? null, ...raw,
+      [key]: { ...DEFAULT_PROFIL, ...p, morphologie: { ...DEFAULT_PROFIL.morphologie, ...(p.morphologie || {}) } },
+    };
+  }
   if (Array.isArray(raw)) return { ...emptyDoc(collection), [key]: raw };
   return { schema_version: raw.schema_version ?? SCHEMA_VERSION, updated_at: raw.updated_at ?? null, ...raw, [key]: Array.isArray(raw[key]) ? raw[key] : [] };
 }

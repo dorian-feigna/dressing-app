@@ -1,0 +1,9 @@
+Modèles 3D utilisés par l'essayage virtuel (corps Homme / Femme)
+
+homme.glb — « Basic Human Male » par DNC44 (Sketchfab)
+femme.glb — « Basic Human Female » par DNC44 (Sketchfab)
+Licence : Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+
+Modifications apportées à l'exécution (le fichier d'origine n'est pas altéré) :
+correction des proportions de l'export, pose bras le long du corps et jambes rapprochées,
+déformation morphologique (carrure, taille, hanches), mise à l'échelle.

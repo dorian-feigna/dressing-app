@@ -108,7 +108,7 @@ export function CalendarView({ navigate }) {
 }
 
 function DaySheet({ date, entry, forecast, onClose }) {
-  const { outfits, garmentsById, setJournalEntry, deleteJournalEntry, notify } = useDressing();
+  const { outfits, garmentsById, setJournalEntry, deleteJournalEntry, notify, profil } = useDressing();
   const today = todayISO();
   const [draft, setDraft] = useState(() => entry || { date, statut: date <= today ? 'porte' : 'planifie', tenue_id: null, vetements: [], note: '' });
   const [picker, setPicker] = useState(false);
@@ -158,7 +158,7 @@ function DaySheet({ date, entry, forecast, onClose }) {
       {items.length ? (
         <>
           <OutfitCollage garments={items} className="mb-4 max-w-sm border border-line" />
-          <RuleBadges evaluation={evaluateOutfit(items, { meteo, date })} />
+          <RuleBadges evaluation={evaluateOutfit(items, { meteo, date, colorimetrie: profil?.colorimetrie })} />
         </>
       ) : <p className="text-[13px] text-faint">Sélectionne une tenue enregistrée ou des pièces.</p>}
 

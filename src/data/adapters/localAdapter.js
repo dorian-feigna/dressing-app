@@ -16,8 +16,13 @@ export function createLocalAdapter({ base = import.meta.env.BASE_URL } = {}) {
   async function readDoc(collection) {
     const raw = localStorage.getItem(LS(collection));
     if (raw) return normalizeDoc(collection, JSON.parse(raw));
-    const res = await fetch(demoUrl(COLLECTIONS[collection].file));
-    const doc = normalizeDoc(collection, res.ok ? await res.json() : null);
+    let data = null;
+    try {
+      const res = await fetch(demoUrl(COLLECTIONS[collection].file));
+      // Fichier absent : certains hébergeurs renvoient la page HTML d'accueil au lieu d'une 404
+      if (res.ok) data = JSON.parse(await res.text());
+    } catch { data = null; }
+    const doc = normalizeDoc(collection, data);
     localStorage.setItem(LS(collection), JSON.stringify(doc));
     return doc;
   }
@@ -27,13 +32,14 @@ export function createLocalAdapter({ base = import.meta.env.BASE_URL } = {}) {
     label: 'Démo locale (cet appareil)',
 
     async loadAll() {
-      const [dressing, tenues, journal] = await Promise.all(Object.keys(COLLECTIONS).map(readDoc));
+      const names = Object.keys(COLLECTIONS);
+      const docs = Object.fromEntries((await Promise.all(names.map(readDoc))).map((d, i) => [names[i], d]));
       let skillXml = null;
       try {
         const r = await fetch(demoUrl(SKILL_FILE));
         if (r.ok) skillXml = await r.text();
       } catch { /* hors ligne : la copie embarquée prendra le relais */ }
-      return { dressing, tenues, journal, skillXml, offline: false };
+      return { ...docs, skillXml, offline: false };
     },
 
     async apply(op) {

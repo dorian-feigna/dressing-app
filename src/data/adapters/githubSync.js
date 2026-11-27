@@ -99,7 +99,11 @@ export function createGithubAdapter({ owner, repo, branch = 'main', token }) {
 
   async function readJson(collection) {
     const { text, sha } = await readText(COLLECTIONS[collection].file);
-    return { doc: normalizeDoc(collection, text ? JSON.parse(text) : null), sha };
+    let raw = null;
+    try { raw = text ? JSON.parse(text) : null; } catch (e) {
+      throw new Error(`${COLLECTIONS[collection].file} : JSON invalide (${e.message})`);
+    }
+    return { doc: normalizeDoc(collection, raw), sha };
   }
 
   async function putFile(path, base64, sha, message) {

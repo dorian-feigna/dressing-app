@@ -33,10 +33,10 @@ export function explain(items, evaluation, meteo) {
 
 /**
  * @param {object[]} garments  dressing complet
- * @param {object}   opts      { meteo, occasion, date, count, exclude: string[] }
+ * @param {object}   opts      { meteo, occasion, date, count, exclude: string[], colorimetrie: { saison } | null }
  * @returns tenues [{ nom, vetements, justification, evaluation, source:'regles' }]
  */
-export function generateOutfits(garments, { meteo = null, occasion = 'Décontracté', date = todayISO(), count = 3, exclude = [] } = {}) {
+export function generateOutfits(garments, { meteo = null, occasion = 'Décontracté', date = todayISO(), count = 3, exclude = [], colorimetrie = null } = {}) {
   const saison = seasonOf(date);
   const occ = OCCASIONS.find((o) => o.id === occasion) || { formalite: [1, 5] };
   const [fmin, fmax] = occ.formalite;
@@ -62,12 +62,12 @@ export function generateOutfits(garments, { meteo = null, occasion = 'Décontrac
       // écharpe la mieux notée pour cette base
       let best = null;
       for (const a of echarpes) {
-        const ev = evaluateOutfit([...items, a], { meteo, date });
+        const ev = evaluateOutfit([...items, a], { meteo, date, colorimetrie });
         if (!best || ev.score > best.ev.score) best = { a, ev };
       }
-      if (best && best.ev.score >= evaluateOutfit(items, { meteo, date }).score) items.push(best.a);
+      if (best && best.ev.score >= evaluateOutfit(items, { meteo, date, colorimetrie }).score) items.push(best.a);
     }
-    const ev = evaluateOutfit(items, { meteo, date });
+    const ev = evaluateOutfit(items, { meteo, date, colorimetrie });
     if (ev.bloquant) continue;
     const formMoy = items.reduce((s, g) => s + (g.formalite || 3), 0) / items.length;
     const ajustOccasion = formMoy >= fmin && formMoy <= fmax ? 6 : 0;

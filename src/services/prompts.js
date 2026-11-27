@@ -1,6 +1,7 @@
 // Prompts — tous construits ici pour rester lisibles, versionnés et ajustables (aucun prompt caché ailleurs).
 
 import { formatDateLong, seasonOf } from '../lib/format.js';
+import { colorimetryPromptText } from './colorimetry.js';
 
 /** Dressing compact (jetons économisés) : seuls les attributs utiles au stylisme. */
 export function compactWardrobe(garments) {
@@ -22,12 +23,13 @@ export function stylistSystem(skillXml) {
   return `Tu appliques STRICTEMENT le référentiel de stylisme suivant avant toute suggestion.\n\n${skillXml}`;
 }
 
-export function stylistUserPrompt({ garments, meteo, occasion, date, count = 3, inspiration = false, notes = '' }) {
+export function stylistUserPrompt({ garments, meteo, occasion, date, count = 3, inspiration = false, notes = '', colorimetrie = null }) {
   return [
     `Date : ${formatDateLong(date)} (saison : ${seasonOf(date)}).`,
     `Météo : ${meteoText(meteo)}`,
     `Occasion : ${occasion || 'libre'}.`,
     notes ? `Précisions : ${notes}` : '',
+    colorimetryPromptText(colorimetrie),
     inspiration
       ? `Une photo d'inspiration est jointe : décompose la silhouette pièce par pièce, puis propose ${count} tenue(s) qui la reproduisent au plus près avec les équivalents EXACTS du dressing. Liste dans "manques" les pièces sans équivalent satisfaisant.`
       : `Propose ${count} tenue(s) distinctes.`,
@@ -41,7 +43,7 @@ export function stylistUserPrompt({ garments, meteo, occasion, date, count = 3, 
 export function claudeDesktopStylistPrompt({ meteo, occasion, date, count = 3, notes = '' }) {
   return `Dans le dossier dressing-data (accessible via le serveur MCP filesystem) :
 1. Lis styling_skill.xml et applique strictement ses règles et son <claude_desktop_protocol>.
-2. Lis dressing.json, tenues.json et journal_tenues.json.
+2. Lis dressing.json, tenues.json, journal_tenues.json et profil.json (colorimétrie : règle R7).
 3. Contexte : ${formatDateLong(date)} (saison ${seasonOf(date)}). Météo : ${meteoText(meteo)} Occasion : ${occasion || 'libre'}.${notes ? ` Précisions : ${notes}` : ''}
 4. Propose ${count} tenue(s) en vérifiant les règles R0 à R6, privilégie les pièces dormantes, et explique-moi tes choix.
 5. Après mon accord, ajoute-les à tenues.json (source "ia-claude", canvas null) en respectant le format existant.

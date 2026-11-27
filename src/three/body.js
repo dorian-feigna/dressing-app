@@ -105,7 +105,15 @@ export function bodyKeys({ epaules: e = 1, tour_taille: w = 1, hanches: h = 1 })
     { y: 0.560, cx: s * (sx + 0.036), rx: 0.026, zf: 0.026, zb: 0.026, cz: 0.016 },
     { y: 0.470, cx: s * (sx + 0.042), rx: 0.018, zf: 0.020, zb: 0.020, cz: 0.024 },
   ];
-  return { torso, neck, leg, arm, sx };
+
+  // Repères et volumes annexes, même structure que les corps mesurés (glbBody.js)
+  const L = { neck: 0.846, shoulder: 0.803, waist: 0.622, hip: 0.535, crotch: 0.468, knee: 0.3, ankle: 0.06, wrist: 0.47, armTop: 0.822 };
+  return {
+    torso: torso.map((t) => ({ ...t, cz: 0 })), neck, leg, arm, sx, L,
+    neckR: 0.036, neckCz: 0,
+    feet: { [-1]: { cx: -0.047, cz: 0.03, rx: 0.03, rz: 0.068, h: 0.044 }, [1]: { cx: 0.047, cz: 0.03, rx: 0.03, rz: 0.068, h: 0.044 } },
+    head: { cx: 0, cy: 0.928, cz: 0.008, rx: 0.054, ry: 0.072, rz: 0.063 },
+  };
 }
 
 export function ellipsoid(rx, ry, rz) {

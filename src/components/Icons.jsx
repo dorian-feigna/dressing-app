@@ -11,6 +11,7 @@ export const IconSparkle = I(<><path d="M12 3.5l1.6 4.9 4.9 1.6-4.9 1.6L12 16.5l
 export const IconLayers = I(<><path d="M12 4l8 4-8 4-8-4z" /><path d="M4 12l8 4 8-4" /><path d="M4 16l8 4 8-4" /></>);
 export const IconCalendar = I(<><rect x="4" y="5.5" width="16" height="14.5" rx="1" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></>);
 export const IconChart = I(<><path d="M5 19V10M10 19V5M15 19v-7M20 19v-4" /></>);
+export const IconUser = I(<><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></>);
 export const IconFigure = I(<><circle cx="12" cy="4.8" r="1.8" /><path d="M8.5 9.5h7l-1 6h-5z" /><path d="M10 15.5V21M14 15.5V21" /></>);
 export const IconSettings = I(<><circle cx="12" cy="12" r="2.6" /><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6" /></>);
 export const IconCamera = I(<><path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4z" /><circle cx="12" cy="13.2" r="3.3" /></>);

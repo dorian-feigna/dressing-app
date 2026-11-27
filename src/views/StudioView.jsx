@@ -17,7 +17,7 @@ const SOURCES = { manuel: 'Manuel', regles: 'Règles', 'ia-gemini': 'Gemini', 'i
 const blank = () => ({ id: null, nom: '', occasion: 'Décontracté', favori: false, justification: '', source: 'manuel' });
 
 export function StudioView({ params, navigate }) {
-  const { garments, garmentsById, outfits, saveOutfit, deleteOutfit, getImageUrl, notify, setJournalEntry } = useDressing();
+  const { garments, garmentsById, outfits, saveOutfit, deleteOutfit, getImageUrl, notify, setJournalEntry, profil } = useDressing();
   const [meta, setMeta] = useState(blank);
   const [layers, setLayers] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -40,7 +40,7 @@ export function StudioView({ params, navigate }) {
   }, [params?.outfitId]);
 
   const items = layers.map((l) => garmentsById[l.vet_id]).filter(Boolean);
-  const evaluation = items.length ? evaluateOutfit(items, {}) : null;
+  const evaluation = items.length ? evaluateOutfit(items, { colorimetrie: profil?.colorimetrie }) : null;
   const sel = layers.find((l) => l.vet_id === selected);
 
   function addPiece(g) {

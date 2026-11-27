@@ -11,8 +11,9 @@ import { CalendarView } from './views/CalendarView.jsx';
 import { StatsView } from './views/StatsView.jsx';
 import { TryOnView } from './views/TryOnView.jsx';
 import { SettingsView } from './views/SettingsView.jsx';
+import { ProfileView } from './views/ProfileView.jsx';
 import { Button, IconButton, Spinner, Toasts, cx } from './components/ui.jsx';
-import { IconCalendar, IconChart, IconCloudOff, IconFigure, IconHanger, IconLayers, IconPlus, IconSettings, IconSparkle, IconSync } from './components/Icons.jsx';
+import { IconCalendar, IconChart, IconCloudOff, IconFigure, IconHanger, IconLayers, IconPlus, IconSettings, IconSparkle, IconSync, IconUser } from './components/Icons.jsx';
 
 const VIEWS = {
   dressing: { label: 'Dressing', Comp: WardrobeView, icon: IconHanger },
@@ -22,11 +23,12 @@ const VIEWS = {
   calendrier: { label: 'Calendrier', Comp: CalendarView, icon: IconCalendar },
   stats: { label: 'Statistiques', Comp: StatsView, icon: IconChart },
   essayage: { label: 'Essayage', Comp: TryOnView, icon: IconFigure },
+  profil: { label: 'Profil', Comp: ProfileView, icon: IconUser },
   reglages: { label: 'Réglages', Comp: SettingsView, icon: IconSettings },
 };
-const DESKTOP_NAV = ['dressing', 'styliste', 'studio', 'calendrier', 'essayage', 'stats'];
+const DESKTOP_NAV = ['dressing', 'styliste', 'studio', 'calendrier', 'essayage', 'profil', 'stats'];
 const MOBILE_NAV = ['dressing', 'studio', 'ajouter', 'styliste', 'calendrier'];
-const MOBILE_TOP = ['essayage', 'stats', 'reglages'];
+const MOBILE_TOP = ['essayage', 'profil', 'stats', 'reglages'];
 
 const viewFromHash = (fallback) => {
   const v = window.location.hash.replace(/^#\/?/, '').split('?')[0];

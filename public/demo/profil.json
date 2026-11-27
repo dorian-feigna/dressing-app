@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "updated_at": null,
+  "profil": {
+    "sexe": "neutre",
+    "morphologie": { "taille": 178, "epaules": 1, "tour_taille": 1, "hanches": 1 },
+    "finition": null,
+    "colorimetrie": null
+  }
+}

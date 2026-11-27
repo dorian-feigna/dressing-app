@@ -114,6 +114,18 @@
         Ressenti ≤ 14 °C sans couche extérieure : avertissement. Ressenti ≥ 20 °C avec couche extérieure : avertissement.
         Ressenti ≥ 25 °C avec laine, cachemire, velours ou flanelle : échec.</check>
     </rule>
+    <rule id="R7" name="Colorimétrie personnelle" severity="mineure (jamais bloquante)">
+      <principle>Les couleurs portées près du visage (Hauts, Vestes &amp; Manteaux, Ensembles, écharpes, bonnets)
+        doivent appartenir à la palette de la saison colorimétrique de l'utilisateur (profil.json → colorimetrie.saison).
+        Bas et chaussures sont libres : une couleur hors palette y reste possible.</principle>
+      <method>Écart perceptif CIEDE2000 entre code_hex et la couleur la plus proche de la palette (palette + neutres)
+        ou de la liste « à éviter » de la saison (12 saisons : printemps clair / chaud / vif, été clair / froid / doux,
+        automne doux / chaud / profond, hiver profond / froid / vif).</method>
+      <check>Les neutres sont ignorés. ΔE ≤ 10 d'une couleur à éviter (et plus proche d'elle que de la palette) :
+        avertissement (proposer d'éloigner la pièce du visage ou d'intercaler un neutre de la palette).
+        ΔE ≤ 12 : idéale ; ≤ 20 : compatible ; au-delà : hors palette, acceptable (ok avec conseil).
+        Sans colorimétrie dans profil.json : règle non appliquée.</check>
+    </rule>
   </rules>
 
   <process>
@@ -124,7 +136,7 @@
     <step n="4">Si une photo d'inspiration est fournie : décomposer la silhouette (pièce par pièce : catégorie,
       couleur, coupe, matière, registre) puis chercher pour chaque pièce l'équivalent le plus proche dans le dressing.
       Signaler explicitement les pièces sans équivalent (« manque »).</step>
-    <step n="5">Composer les tenues, puis vérifier R1 à R6 sur chacune. Rejeter toute tenue en échec bloquant ;
+    <step n="5">Composer les tenues, puis vérifier R1 à R7 sur chacune. Rejeter toute tenue en échec bloquant ;
       corriger les échecs majeurs avant de proposer.</step>
     <step n="6">Préférer à qualité égale les pièces dormantes (dernier_port le plus ancien) pour faire tourner le dressing.</step>
     <step n="7">Justifier chaque tenue en une à trois phrases, en citant les règles mobilisées.</step>
@@ -139,7 +151,7 @@
       "vetements": ["vet_001", "vet_005", "vet_009", "vet_011"],
       "occasion": "Bureau",
       "justification": "1 à 3 phrases : palette, contraste, volumes, registre, adéquation météo.",
-      "regles": { "R1": "ok", "R2": "ok", "R3": "ok", "R4": "ok", "R5": "ok", "R6": "ok" },
+      "regles": { "R1": "ok", "R2": "ok", "R3": "ok", "R4": "ok", "R5": "ok", "R6": "ok", "R7": "ok" },
       "manques": []
     }
   ]
@@ -152,7 +164,7 @@
   </output_format>
 
   <claude_desktop_protocol>
-    <read>Lire styling_skill.xml, dressing.json, tenues.json et journal_tenues.json à la racine du clone local de dressing-data.</read>
+    <read>Lire styling_skill.xml, dressing.json, tenues.json, journal_tenues.json et profil.json (s'il existe) à la racine du clone local de dressing-data.</read>
     <write_tenue>Ajouter les tenues à tenues.json → tenues[] avec : id « ten_NNN » (suivant le plus grand existant),
       source « ia-claude », favori false, date_creation au format AAAA-MM-JJ, canvas null.</write_tenue>
     <write_fiche>Pour compléter une fiche (a_analyser = true) : renseigner les champs vides depuis l'image,

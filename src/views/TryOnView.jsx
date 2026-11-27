@@ -15,19 +15,16 @@ import { BoardCanvas, autoLayout, exportBoard } from '../components/BoardCanvas.
 import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { RuleBadges } from '../components/Outfit.jsx';
+import { FINITIONS, MorphoControls, Slider } from '../components/MorphoControls.jsx';
 import { Button, Empty, IconButton, SectionTitle, Segmented, Spinner, cx } from '../components/ui.jsx';
 import { IconCopy, IconDownload, IconExternal, IconImage, IconRotate, IconShare, IconZoomFit } from '../components/Icons.jsx';
 
 // Three.js n'est chargé qu'à l'ouverture de la cabine (≈ 600 Ko)
 const Mannequin3D = lazy(() => import('../components/Mannequin3D.jsx'));
-const FINITIONS = [
-  { label: 'Albâtre', color: '#ECEAE6' }, { label: 'Pierre', color: '#C9C6C0' }, { label: 'Sable', color: '#D9C7AE' },
-  { label: 'Noyer', color: '#8A6A50' }, { label: 'Graphite', color: '#4A4A4E' },
-];
 
 export function TryOnView({ params }) {
-  const { garmentsById, settings, updateSettings, getImageUrl, notify } = useDressing();
-  const morpho = settings.mannequin;
+  const { garmentsById, profil, updateProfil, getImageUrl, notify } = useDressing();
+  const morpho = profil.morphologie;
   const [mode, setMode] = useState('basique');
   const [ids, setIds] = useState(params?.vetements || []);
   const [adjust, setAdjust] = useState({}); // { [id]: { ampleur, longueur } } en fractions de la hauteur
@@ -41,7 +38,6 @@ export function TryOnView({ params }) {
 
   useEffect(() => { if (selected && !ids.includes(selected)) setSelected(null); }, [ids, selected]);
 
-  const setMorpho = (k, v) => updateSettings({ ...settings, mannequin: { ...morpho, [k]: v } });
   const adj = (selected && adjust[selected]) || { ampleur: 0, longueur: 0 };
   const setAdj = (k, v) => setAdjust((a) => ({ ...a, [selected]: { ...adj, [k]: v } }));
 
@@ -52,14 +48,14 @@ export function TryOnView({ params }) {
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Button variant="secondary" onClick={() => setPicker(true)}>Choisir les pièces ({pieces.length})</Button>
-        {pieces.length > 0 && <RuleBadges evaluation={evaluateOutfit(pieces, {})} />}
+        {pieces.length > 0 && <RuleBadges evaluation={evaluateOutfit(pieces, { colorimetrie: profil.colorimetrie })} />}
       </div>
 
       {mode === 'basique' ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="dr-stage relative overflow-hidden rounded-dr-xl border border-line">
             <Suspense fallback={<div className="flex h-[70vh] items-center justify-center"><Spinner className="h-6 w-6" /></div>}>
-              <Mannequin3D ref={viewer} morpho={body} finition={morpho.finition || FINITIONS[0].color} pieces={pieces} adjustments={adjust} autoRotate={spin}
+              <Mannequin3D ref={viewer} morpho={body} sexe={profil.sexe || 'neutre'} onError={(m) => notify(m, 'error')} finition={profil.finition || FINITIONS[0].color} pieces={pieces} adjustments={adjust} autoRotate={spin}
                 getImageUrl={getImageUrl} className="h-[68vh] min-h-[460px] w-full cursor-grab active:cursor-grabbing" />
             </Suspense>
             <div className="absolute right-3 top-3 flex gap-1">
@@ -95,17 +91,7 @@ export function TryOnView({ params }) {
 
             <div className="dr-card space-y-4 p-4">
               <div className="text-[13px] font-semibold">Morphologie</div>
-              <Slider label="Taille" value={morpho.taille} min={150} max={200} step={1} onChange={(v) => setMorpho('taille', v)} format={(v) => `${v} cm`} />
-              <Slider label="Carrure" value={morpho.epaules} min={0.85} max={1.2} step={0.01} onChange={(v) => setMorpho('epaules', v)} ends={['Étroite', 'Large']} />
-              <Slider label="Tour de taille" value={morpho.tour_taille} min={0.85} max={1.25} step={0.01} onChange={(v) => setMorpho('tour_taille', v)} ends={['Fin', 'Large']} />
-              <Slider label="Hanches" value={morpho.hanches} min={0.85} max={1.25} step={0.01} onChange={(v) => setMorpho('hanches', v)} ends={['Étroites', 'Larges']} />
-              <div>
-                <div className="mb-2 text-[13px] text-muted">Finition du mannequin</div>
-                <div className="flex gap-2">
-                  {FINITIONS.map((f) => <button key={f.color} type="button" aria-label={f.label} title={f.label} onClick={() => setMorpho('finition', f.color)}
-                    className={cx('dr-press h-8 w-8 rounded-full border shadow-[inset_0_-6px_10px_rgba(0,0,0,0.12)]', (morpho.finition || FINITIONS[0].color) === f.color ? 'border-ink ring-2 ring-ink ring-offset-2' : 'border-line')} style={{ background: f.color }} />)}
-                </div>
-              </div>
+              <MorphoControls profil={profil} onChange={updateProfil} />
             </div>
             {!pieces.length && <p className="text-[12px] text-muted">Choisis des pièces pour habiller le mannequin.</p>}
           </div>
@@ -116,16 +102,6 @@ export function TryOnView({ params }) {
 
       {picker && <GarmentPicker open initial={ids} onClose={() => setPicker(false)} onConfirm={setIds} title="Pièces à essayer" />}
     </div>
-  );
-}
-
-function Slider({ label, value, min, max, step, onChange, ends, format }) {
-  return (
-    <label className="block">
-      <span className="mb-1 flex justify-between text-[13px]"><span className="text-muted">{label}</span><span className="tabular-nums">{format ? format(value) : `${Math.round(value * 100)} %`}</span></span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[var(--dr-color-accent)]" />
-      {ends && <span className="flex justify-between text-[0.68rem] text-faint"><span>{ends[0]}</span><span>{ends[1]}</span></span>}
-    </label>
   );
 }
 

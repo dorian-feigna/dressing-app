@@ -1,0 +1,316 @@
+// Profil : corps du modèle 3D (sexe, morphologie) + colorimétrie personnelle (12 saisons).
+// La photo du visage reste UNIQUEMENT sur cet appareil (IndexedDB) : seules les trois couleurs prélevées
+// et le résultat de l'analyse sont enregistrés dans profil.json.
+
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useDressing } from '../data/DressingStore.jsx';
+import { idbDel, idbGet, idbSet } from '../data/idb.js';
+import { downscaleBlob, blobToCanvas } from '../lib/image.js';
+import { rgbToHex } from '../lib/color.js';
+import { SAISONS_COULEUR, STATUT_LABEL, analyzeColorimetry, colorMatch, nearFace } from '../services/colorimetry.js';
+import { FINITIONS, MorphoControls } from '../components/MorphoControls.jsx';
+import { GarmentImage } from '../components/GarmentImage.jsx';
+import { Button, SectionTitle, Segmented, Select, Spinner, Swatch, cx } from '../components/ui.jsx';
+import { IconCamera, IconTrash } from '../components/Icons.jsx';
+
+const Mannequin3D = lazy(() => import('../components/Mannequin3D.jsx'));
+const FACE_KEY = 'dressing:photo-visage';
+const NO_IMAGE = async () => null;
+const ZONES = [
+  { value: 'peau', label: 'Peau', hint: 'Joue ou front, hors zone brillante ou ombrée' },
+  { value: 'cheveux', label: 'Cheveux', hint: 'Mèche bien éclairée, près des racines' },
+  { value: 'yeux', label: 'Yeux', hint: "Iris, à côté de la pupille (zoome si besoin)" },
+];
+const DEFAUT = { peau: '#D9B49A', cheveux: '#4A3527', yeux: '#5C4A3A' };
+
+export function ProfileView() {
+  const { profil, updateProfil, notify, garments } = useDressing();
+  const colo = profil.colorimetrie;
+  const body = useMemo(() => ({ ...profil.morphologie }), [profil.morphologie]);
+
+  return (
+    <div>
+      <SectionTitle kicker="Profil" title="Silhouette & colorimétrie" />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
+        <section className="dr-card min-w-0 p-5">
+          <h2 className="mb-4 text-[15px] font-semibold">Corps du mannequin 3D</h2>
+          <div className="dr-stage mb-5 h-[340px] overflow-hidden rounded-dr-lg border border-line">
+            <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
+              <Mannequin3D morpho={body} sexe={profil.sexe || 'neutre'} finition={profil.finition || FINITIONS[0].color} pieces={[]}
+                getImageUrl={NO_IMAGE} autoRotate className="h-full w-full" onError={(m) => notify(m, 'error')} />
+            </Suspense>
+          </div>
+          <MorphoControls profil={profil} onChange={updateProfil} />
+        </section>
+
+        <section className="min-w-0 space-y-6">
+          <FaceAnalysis colorimetrie={colo} onSave={(c) => { updateProfil({ colorimetrie: c }); notify(`Colorimétrie enregistrée : ${SAISONS_COULEUR[c.saison].nom}.`); }} notify={notify} />
+          {colo && <PaletteCard colorimetrie={colo} onOverride={(id) => updateProfil({ colorimetrie: { ...colo, saison: id, choix_manuel: true } })} />}
+          {colo && <WardrobeMatch garments={garments} saison={colo.saison} />}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ photo + pipette
+function FaceAnalysis({ colorimetrie, onSave, notify }) {
+  const [photo, setPhoto] = useState(null); // Blob
+  const [zone, setZone] = useState('peau');
+  const [colors, setColors] = useState(() => ({
+    peau: colorimetrie?.peau || DEFAUT.peau, cheveux: colorimetrie?.cheveux || DEFAUT.cheveux, yeux: colorimetrie?.yeux || DEFAUT.yeux,
+  }));
+  const [picked, setPicked] = useState({});
+  const [veines, setVeines] = useState(colorimetrie?.veines || 'mixtes');
+  const [bijoux, setBijoux] = useState(colorimetrie?.bijoux || 'les deux');
+  const [zoom, setZoom] = useState(1);
+  const canvasRef = useRef(null);
+  const srcRef = useRef(null); // canvas pleine résolution (échantillonnage)
+  const fileRef = useRef(null);
+  const marks = useRef({});
+
+  useEffect(() => { idbGet(FACE_KEY).then((b) => b && setPhoto(b)).catch(() => {}); }, []);
+
+  useEffect(() => {
+    let alive = true;
+    if (!photo) { srcRef.current = null; return undefined; }
+    blobToCanvas(photo).then((c) => { if (alive) { srcRef.current = c; draw(); } });
+    return () => { alive = false; };
+  }, [photo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { draw(); }, [zoom, picked]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function draw() {
+    const src = srcRef.current, cv = canvasRef.current;
+    if (!src || !cv) return;
+    // À 1× la photo entière tient dans le cadre (440 px de haut max) ; 2× et 3× agrandissent avec défilement
+    const fit = Math.min(cv.parentElement.clientWidth, (440 * src.width) / src.height);
+    const w = Math.round(fit * zoom);
+    const h = Math.round((w * src.height) / src.width);
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(src, 0, 0, w, h);
+    for (const [z, p] of Object.entries(marks.current)) {
+      const x = p.x * w, y = p.y * h;
+      ctx.lineWidth = 2; ctx.strokeStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#0E0E10'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '600 11px Inter, sans-serif';
+      ctx.fillText(ZONES.find((o) => o.value === z).label, x + 14, y + 4);
+    }
+  }
+
+  async function onFile(e) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    const small = await downscaleBlob(f, 1400);
+    await idbSet(FACE_KEY, small);
+    marks.current = {};
+    setPicked({}); setZoom(1); setPhoto(small);
+  }
+
+  async function removePhoto() {
+    await idbDel(FACE_KEY);
+    marks.current = {};
+    setPhoto(null); setPicked({});
+  }
+
+  /** Médiane des pixels dans un disque (rayon adapté à la zone) : résiste aux reflets et aux cils. */
+  function sample(evt) {
+    const src = srcRef.current, cv = canvasRef.current;
+    if (!src) return;
+    const rect = cv.getBoundingClientRect();
+    const fx = (evt.clientX - rect.left) / rect.width, fy = (evt.clientY - rect.top) / rect.height;
+    const sx = Math.round(fx * src.width), sy = Math.round(fy * src.height);
+    const r = Math.max(2, Math.round(src.width * (zone === 'yeux' ? 0.004 : zone === 'cheveux' ? 0.012 : 0.015)));
+    const x0 = Math.max(0, sx - r), y0 = Math.max(0, sy - r);
+    const data = src.getContext('2d').getImageData(x0, y0, Math.min(src.width - x0, 2 * r + 1), Math.min(src.height - y0, 2 * r + 1));
+    const ch = [[], [], []];
+    for (let y = 0; y < data.height; y++) for (let x = 0; x < data.width; x++) {
+      if ((x0 + x - sx) ** 2 + (y0 + y - sy) ** 2 > r * r) continue;
+      const i = (y * data.width + x) * 4;
+      ch[0].push(data.data[i]); ch[1].push(data.data[i + 1]); ch[2].push(data.data[i + 2]);
+    }
+    if (!ch[0].length) return;
+    const med = ch.map((a) => a.sort((m, n) => m - n)[a.length >> 1]);
+    const hex = rgbToHex(med);
+    marks.current = { ...marks.current, [zone]: { x: fx, y: fy } };
+    setColors((c) => ({ ...c, [zone]: hex }));
+    setPicked((p) => ({ ...p, [zone]: true }));
+    const next = ZONES[ZONES.findIndex((o) => o.value === zone) + 1];
+    if (next && !picked[next.value]) setZone(next.value);
+  }
+
+  function analyze() {
+    const res = analyzeColorimetry({ ...colors, veines, bijoux });
+    onSave({ ...colors, veines, bijoux, ...res, choix_manuel: false, date: new Date().toISOString().slice(0, 10) });
+  }
+
+  const zoneInfo = ZONES.find((o) => o.value === zone);
+  return (
+    <div className="dr-card p-5">
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <h2 className="text-[15px] font-semibold">Colorimétrie du visage</h2>
+        {photo && <Button variant="ghost" size="sm" onClick={removePhoto}><IconTrash size={16} /> Supprimer la photo</Button>}
+      </div>
+      <p className="mb-4 text-[12px] leading-relaxed text-muted">
+        Photo de face, lumière du jour indirecte, sans maquillage ni filtre. Elle reste sur cet appareil :
+        seules les trois couleurs prélevées sont synchronisées.
+      </p>
+
+      <input ref={fileRef} type="file" accept="image/*" capture="user" className="hidden" onChange={onFile} />
+      {!photo ? (
+        <button type="button" onClick={() => fileRef.current?.click()}
+          className="dr-press mb-5 flex h-48 w-full flex-col items-center justify-center gap-2 rounded-dr-lg border border-dashed border-line-strong text-[13px] text-muted hover:text-ink">
+          <IconCamera size={26} /> Prendre ou choisir une photo du visage
+        </button>
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <Segmented value={zone} onChange={setZone} options={ZONES.map((z) => ({ value: z.value, label: `${picked[z.value] ? '✓ ' : ''}${z.label}` }))} />
+            <Segmented value={zoom} onChange={setZoom} options={[{ value: 1, label: '1×' }, { value: 2, label: '2×' }, { value: 3, label: '3×' }]} />
+            <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>Changer</Button>
+          </div>
+          <p className="mb-2 text-[12px] text-muted">Touche la photo — <span className="text-ink">{zoneInfo.label}</span> : {zoneInfo.hint}.</p>
+          <div className="mb-5 max-h-[460px] overflow-auto rounded-dr-lg border border-line bg-surface-2">
+            <canvas ref={canvasRef} onClick={sample} className="mx-auto block cursor-crosshair" />
+          </div>
+        </>
+      )}
+
+      <div className="mb-5 grid grid-cols-3 gap-3">
+        {ZONES.map((z) => (
+          <label key={z.value} className={cx('rounded-dr-md border p-2.5 text-[12px]', zone === z.value ? 'border-ink' : 'border-line')}>
+            <span className="mb-1.5 flex items-center justify-between text-muted">{z.label}{picked[z.value] && <span className="text-ink">✓</span>}</span>
+            <span className="flex items-center gap-2">
+              <input type="color" value={colors[z.value]} onChange={(e) => setColors((c) => ({ ...c, [z.value]: e.target.value.toUpperCase() }))}
+                className="h-8 w-8 shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0" aria-label={`Couleur ${z.label}`} />
+              <span className="font-mono text-[11px]">{colors[z.value]}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      <div className="mb-5 grid gap-4 sm:grid-cols-2">
+        <div>
+          <div className="mb-1.5 text-[12px] text-muted">Veines du poignet, à la lumière du jour</div>
+          <Segmented value={veines} onChange={setVeines} options={[{ value: 'bleues', label: 'Bleu / violet' }, { value: 'vertes', label: 'Vertes' }, { value: 'mixtes', label: 'Difficile à dire' }]} />
+        </div>
+        <div>
+          <div className="mb-1.5 text-[12px] text-muted">Bijoux qui te mettent en valeur</div>
+          <Segmented value={bijoux} onChange={setBijoux} options={[{ value: 'argent', label: 'Argent' }, { value: 'or', label: 'Or' }, { value: 'les deux', label: 'Les deux' }]} />
+        </div>
+      </div>
+      <Button onClick={analyze}>{colorimetrie ? 'Recalculer ma colorimétrie' : 'Analyser ma colorimétrie'}</Button>
+      {!photo && <span className="ml-3 text-[12px] text-faint">Sans photo, ajuste les trois couleurs à la main.</span>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ résultat
+function Axis({ label, value, ends }) {
+  const pct = ((value + 1) / 2) * 100;
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-[11px] text-muted"><span>{ends[0]}</span><span className="text-ink">{label}</span><span>{ends[1]}</span></div>
+      <div className="relative h-1.5 rounded-full bg-surface-2">
+        <span className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-ink shadow" style={{ left: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function SwatchGrid({ colors, crossed }) {
+  return (
+    <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+      {colors.map((c) => (
+        <div key={c.hex + c.nom} className="min-w-0">
+          <div className="relative h-11 rounded-dr-md border border-[rgba(0,0,0,0.06)]" style={{ background: c.hex }}>
+            {crossed && <span className="absolute inset-0 flex items-center justify-center text-[18px] text-white mix-blend-difference">✕</span>}
+          </div>
+          <div className="mt-1 truncate text-[10.5px] text-muted" title={`${c.nom} ${c.hex}`}>{c.nom}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PaletteCard({ colorimetrie, onOverride }) {
+  const s = SAISONS_COULEUR[colorimetrie.saison];
+  const options = Object.entries(SAISONS_COULEUR).map(([id, x]) => ({ value: id, label: x.nom }));
+  return (
+    <div className="dr-card p-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.12em] text-faint">Ta saison · {s.famille}</div>
+          <div className="dr-title text-[22px]">{s.nom}</div>
+          <p className="mt-1 max-w-md text-[13px] text-muted">{s.description} Métaux : {s.metaux}.</p>
+        </div>
+        <div className="w-48">
+          <Select value={colorimetrie.saison} onChange={onOverride} options={options} />
+          <div className="mt-1 text-right text-[11px] text-faint">
+            {colorimetrie.choix_manuel ? 'Choisie manuellement' : `Confiance ${colorimetrie.confiance}`}
+          </div>
+        </div>
+      </div>
+      {colorimetrie.axes && (
+        <div className="mb-5 grid gap-3 sm:grid-cols-3">
+          <Axis label="Température" value={colorimetrie.axes.t} ends={['Froid', 'Chaud']} />
+          <Axis label="Valeur" value={colorimetrie.axes.v} ends={['Foncé', 'Clair']} />
+          <Axis label="Intensité" value={colorimetrie.axes.c} ends={['Doux', 'Vif']} />
+        </div>
+      )}
+      {!colorimetrie.choix_manuel && colorimetrie.classement?.length > 1 && (
+        <p className="mb-4 text-[12px] text-muted">
+          Saisons voisines : {colorimetrie.classement.slice(1).map((x) => SAISONS_COULEUR[x.id].nom).join(', ')} — si le résultat te semble faux,
+          reprends la photo à la lumière du jour ou choisis la saison dans la liste.
+        </p>
+      )}
+      <div className="space-y-4">
+        <div><div className="mb-2 text-[12px] font-medium">Couleurs à porter près du visage</div><SwatchGrid colors={s.palette} /></div>
+        <div><div className="mb-2 text-[12px] font-medium">Neutres de base</div><SwatchGrid colors={s.neutres} /></div>
+        <div><div className="mb-2 text-[12px] font-medium">À éviter près du visage</div><SwatchGrid colors={s.eviter} crossed /></div>
+      </div>
+    </div>
+  );
+}
+
+const ORDRE = ['ideale', 'compatible', 'eloignee', 'eviter'];
+
+function WardrobeMatch({ garments, saison }) {
+  const rows = useMemo(() => garments.filter((g) => !g.archive && nearFace(g))
+    .map((g) => ({ g, m: colorMatch(g.code_hex, saison) })).filter((x) => x.m), [garments, saison]);
+  const groups = ORDRE.map((st) => ({ st, items: rows.filter((x) => x.m.statut === st) }));
+  return (
+    <div className="dr-card p-5">
+      <h2 className="mb-1 text-[15px] font-semibold">Ton dressing face à ta palette</h2>
+      <p className="mb-4 text-[12px] text-muted">Pièces portées près du visage (hauts, vestes, ensembles, écharpes). Bas et chaussures restent libres.</p>
+      <div className="mb-4 grid grid-cols-4 gap-2 text-center">
+        {groups.map(({ st, items }) => (
+          <div key={st} className="rounded-dr-md border border-line p-2">
+            <div className="dr-title text-[20px] tabular-nums">{items.length}</div>
+            <div className="text-[11px] text-muted">{STATUT_LABEL[st]}</div>
+          </div>
+        ))}
+      </div>
+      <div className="space-y-4">
+        {groups.filter((x) => x.items.length).map(({ st, items }) => (
+          <div key={st}>
+            <div className="mb-2 text-[12px] font-medium">{STATUT_LABEL[st]}</div>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+              {items.map(({ g, m }) => (
+                <div key={g.id} className="min-w-0 rounded-dr-md border border-line p-1.5" title={`${g.nom} — proche de ${m.proche.nom} (ΔE ${m.ecart})`}>
+                  <div className="aspect-square overflow-hidden rounded-dr-sm bg-surface-2"><GarmentImage garment={g} flat /></div>
+                  <div className="mt-1 flex items-center gap-1 text-[10.5px]"><Swatch hex={g.code_hex} size={8} /><span className="truncate">{g.nom}</span></div>
+                  <div className="flex items-center gap-1 text-[10px] text-faint"><Swatch hex={m.proche.hex} size={7} /><span className="truncate">{m.proche.nom}</span></div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

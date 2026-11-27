@@ -3,11 +3,12 @@
 // Mannequin de vitrine procédural (three/body.js) habillé de patrons 3D de vêtements (three/garments3d.js)
 // texturés avec les photos de face et de dos : vraie 3D, rotation libre à 360°, rotation automatique en option.
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildMannequin } from '../three/body.js';
+import { BASE_H, bodyKeys, buildMannequin } from '../three/body.js';
+import { loadBodyModel, morphBody } from '../three/glbBody.js';
 import { buildGarment3D, disposeGroup } from '../three/garments3d.js';
 
 function loadImg(url) {
@@ -23,7 +24,8 @@ export const FINITIONS = [
 ];
 
 // ------------------------------------------------------------------ composant
-export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, finition = FINITIONS[0].color, pieces = [], adjustments = {}, getImageUrl, autoRotate = false, className }, ref) {
+export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'neutre', finition = FINITIONS[0].color, pieces = [], adjustments = {}, getImageUrl, autoRotate = false, className, onError }, ref) {
+  const [bodyVersion, setBodyVersion] = useState(0);
   const hostRef = useRef(null);
   const three = useRef(null);
 
@@ -116,15 +118,48 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, finition = 
   }, []);
 
   // Corps : reconstruit quand la morphologie ou la finition change
+  // Corps : mannequin procédural (neutre) ou modèle réaliste homme / femme, reconstruit à chaque
+  // changement de morphologie ; ses mesures (t.keys) servent à ajuster les vêtements.
   useEffect(() => {
+    let alive = true;
     const t = three.current;
-    if (!t) return;
-    if (t.body) { t.root.remove(t.body); t.body.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
-    t.body = buildMannequin(morpho, finition);
-    t.root.add(t.body);
-    t.garments.scale.setScalar(t.body.userData.scale);
-    t.controls.target.set(0, 0.53 * t.body.userData.scale, 0);
-  }, [morpho, finition]);
+    if (!t) return undefined;
+    (async () => {
+      let body, keys;
+      const scale = BASE_H * Math.min(1.08, Math.max(0.9, morpho.taille / 178));
+      if (sexe === 'homme' || sexe === 'femme') {
+        try {
+          const model = await loadBodyModel(`${import.meta.env.BASE_URL}models/${sexe}.glb`);
+          const res = morphBody(model, morpho);
+          const mat = new THREE.MeshPhysicalMaterial({ color: finition, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.5, sheen: 0.2 });
+          const mesh = new THREE.Mesh(res.geometry, mat);
+          mesh.castShadow = true; mesh.receiveShadow = true;
+          body = new THREE.Group();
+          body.add(mesh);
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.012, 64), new THREE.MeshPhysicalMaterial({ color: '#E2E0DC', roughness: 0.35, clearcoat: 0.6 }));
+          base.position.y = -0.006; base.receiveShadow = true;
+          body.add(base);
+          body.scale.setScalar(scale);
+          keys = res.keys;
+        } catch (e) {
+          onError?.(`Modèle 3D ${sexe} indisponible (${e.message}) : mannequin neutre utilisé.`);
+        }
+      }
+      if (!body) {
+        body = buildMannequin(morpho, finition);
+        keys = bodyKeys(morpho);
+      }
+      if (!alive) return;
+      if (t.body) { t.root.remove(t.body); t.body.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
+      t.body = body;
+      t.keys = keys;
+      t.root.add(body);
+      t.garments.scale.setScalar(scale);
+      t.controls.target.set(0, 0.53 * scale, 0);
+      setBodyVersion((v) => v + 1);
+    })();
+    return () => { alive = false; };
+  }, [morpho, finition, sexe]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (three.current) three.current.controls.autoRotate = autoRotate; }, [autoRotate]);
 
@@ -132,7 +167,7 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, finition = 
   useEffect(() => {
     let alive = true;
     const t = three.current;
-    if (!t) return undefined;
+    if (!t || !t.keys) return undefined;
     (async () => {
       const groups = [];
       for (const g of pieces) {
@@ -143,7 +178,7 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, finition = 
           t.imgCache.set(fu, front);
           let back = null;
           if (bu) { back = t.imgCache.get(bu) || await loadImg(bu); t.imgCache.set(bu, back); }
-          const grp = buildGarment3D(g, { front, back }, morpho, adjustments[g.id]);
+          const grp = buildGarment3D(g, { front, back }, t.keys, adjustments[g.id]);
           if (grp) groups.push(grp);
         } catch (e) {
           console.warn('Vêtement 3D non construit', g.id, e);
@@ -154,7 +189,7 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, finition = 
       groups.forEach((grp) => t.garments.add(grp));
     })();
     return () => { alive = false; };
-  }, [pieces, adjustments, morpho, getImageUrl]);
+  }, [pieces, adjustments, bodyVersion, getImageUrl]);
 
   useImperativeHandle(ref, () => ({
     /** Capture PNG de la vue actuelle (haute définition). */

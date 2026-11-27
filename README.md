@@ -25,7 +25,8 @@ dressing-app/
    │  ├─ idb.js                         # IndexedDB (images)
    │  └─ adapters/ githubSync.js · localAdapter.js · createAdapter.js
    ├─ services/
-   │  ├─ stylingRules.js                # règles R0–R6 exécutables
+   │  ├─ colorimetry.js                 # 12 saisons, palettes, CIEDE2000 (local, sans IA)
+   │  ├─ stylingRules.js                # règles R0–R7 exécutables (R7 = colorimétrie)
    │  ├─ outfitEngine.js                # générateur local de tenues
    │  ├─ ai.js                          # orchestrateur IA : nouvelles tentatives, modèles de secours, fournisseur secondaire
    │  ├─ gemini.js · openaiCompat.js    # clients Gemini et OpenAI-compatibles (OpenRouter, Groq)
@@ -34,10 +35,10 @@ dressing-app/
    │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition)
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
-   ├─ three/ body.js · garments3d.js · textureLayout.js   # mannequin, patrons 3D de vêtements, projection des photos
+   ├─ three/ body.js · glbBody.js · garments3d.js · textureLayout.js   # mannequin neutre, corps GLB homme/femme (pose, morphologie, mesures), patrons 3D, projection des photos
    ├─ lib/ color.js · format.js · image.js
    ├─ components/                       # UI, canevas flat-lay, Mannequin3D (Three.js), RetouchEditor, sélecteurs, météo
-   └─ views/                            # Dressing, Ajouter, Styliste, Studio, Calendrier, Statistiques, Essayage, Réglages
+   └─ views/                            # Dressing, Ajouter, Styliste, Studio, Calendrier, Statistiques, Essayage, Profil (morphologie + colorimétrie), Réglages
 ```
 
 Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview`.

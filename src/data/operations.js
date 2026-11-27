@@ -50,6 +50,15 @@ const HANDLERS = {
   }),
   'journal.delete': (doc, { date }) => ({ ...doc, entrees: doc.entrees.filter((e) => e.date !== date) }),
 
+  // ---------------------------------------------------------------- profil.json (fusion d'un patch)
+  'profil.set': (doc, { patch }) => ({
+    ...doc,
+    profil: {
+      ...doc.profil, ...patch,
+      morphologie: { ...doc.profil.morphologie, ...(patch.morphologie || {}) },
+    },
+  }),
+
   // ---------------------------------------------------------------- remplacement complet (migration)
   'doc.replace': (_doc, { doc }) => doc,
 };

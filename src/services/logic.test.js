@@ -106,8 +106,12 @@ describe('patrons 3D', () => {
   it('choisit le bon patron selon la catégorie', () => {
     expect(templateFor(G.vet_003)).toMatchObject({ kind: 'haut', sleeves: 'courtes' });
     expect(templateFor(G.vet_001)).toMatchObject({ kind: 'haut', sleeves: 'longues' });
-    expect(templateFor(G.vet_009)).toMatchObject({ kind: 'veste', hem: 0.3 });
-    expect(templateFor(G.vet_010)).toMatchObject({ kind: 'veste', hem: 0.45 });
+    // Les ourlets dépendent des repères du corps (procédural ou modèle homme / femme)
+    const L = { crotch: 0.468, knee: 0.3, ankle: 0.06 };
+    const manteau = templateFor(G.vet_009), veste = templateFor(G.vet_010);
+    expect(manteau).toMatchObject({ kind: 'veste', long: true });
+    expect(manteau.hem(L)).toBeCloseTo(0.3);
+    expect(veste.hem(L)).toBeCloseTo(0.45);
     expect(templateFor(G.vet_006)).toMatchObject({ kind: 'bas' });
     expect(templateFor(G.vet_011)).toMatchObject({ kind: 'chaussures' });
     expect(templateFor(G.vet_014)).toMatchObject({ kind: 'echarpe' });

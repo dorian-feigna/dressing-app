@@ -9,7 +9,7 @@
 // Les faces sont réparties en deux groupes (devant / dos) selon l'orientation de leur normale.
 
 import * as THREE from 'three';
-import { bodyKeys, ellipsoid, loft } from './body.js';
+import { ellipsoid, loft } from './body.js';
 import { analyzeLayout, makeSwatch } from './textureLayout.js';
 
 const EASE = { 'Ajustée': 0.005, 'Droite': 0.011, 'Ample': 0.022, 'Oversize': 0.034 };
@@ -20,21 +20,21 @@ export function templateFor(g) {
   const sc = (g.sous_categorie || '').toLowerCase();
   switch (g.categorie) {
     case 'Hauts':
-      if (/débardeur|debardeur/.test(sc)) return { kind: 'haut', sleeves: null, hem: 0.5 };
-      if (/t-shirt|tee|polo/.test(sc)) return { kind: 'haut', sleeves: 'courtes', hem: 0.5, collar: /polo/.test(sc) };
-      return { kind: 'haut', sleeves: 'longues', hem: 0.49, collar: /chemise|blouse/.test(sc) };
+      if (/débardeur|debardeur/.test(sc)) return { kind: 'haut', sleeves: null, hem: (L) => L.crotch + 0.032 };
+      if (/t-shirt|tee|polo/.test(sc)) return { kind: 'haut', sleeves: 'courtes', hem: (L) => L.crotch + 0.032, collar: /polo/.test(sc) };
+      return { kind: 'haut', sleeves: 'longues', hem: (L) => L.crotch + 0.022, collar: /chemise|blouse/.test(sc) };
     case 'Vestes & Manteaux': {
       const long = /manteau|trench|parka/.test(sc);
-      return { kind: 'veste', sleeves: 'longues', hem: long ? 0.3 : 0.45, collar: true, puff: /doudoune/.test(sc) ? 0.03 : 0, flare: long ? 0.08 : 0.02 };
+      return { kind: 'veste', sleeves: 'longues', hem: long ? (L) => L.knee : (L) => L.crotch - 0.018, long, collar: true, puff: /doudoune/.test(sc) ? 0.03 : 0, flare: long ? 0.08 : 0.02 };
     }
     case 'Bas':
-      if (/short/.test(sc)) return { kind: 'bas', legEnd: 0.39 };
-      if (/jupe/.test(sc)) return { kind: 'jupe', hem: 0.4 };
-      return { kind: 'bas', legEnd: /jean/.test(sc) ? 0.05 : 0.058 };
+      if (/short/.test(sc)) return { kind: 'bas', legEnd: (L) => (L.crotch + L.knee) / 2 + 0.002 };
+      if (/jupe/.test(sc)) return { kind: 'jupe', hem: (L) => L.crotch - 0.068 };
+      return { kind: 'bas', legEnd: /jean/.test(sc) ? (L) => L.ankle - 0.01 : (L) => L.ankle - 0.002 };
     case 'Ensembles':
       if (/combinaison/.test(sc)) return { kind: 'combinaison', sleeves: 'longues' };
       if (/costume/.test(sc)) return { kind: 'costume' };
-      return { kind: 'robe', hem: 0.33 };
+      return { kind: 'robe', hem: (L) => L.knee + 0.03 };
     case 'Chaussures':
       return { kind: 'chaussures' };
     case 'Accessoires':
@@ -58,7 +58,7 @@ function torsoAt(torso, y) {
     const a = torso[i], b = torso[i + 1];
     if (y <= b.y) {
       const t = (y - a.y) / (b.y - a.y);
-      return { y, rx: lerp(a.rx, b.rx, t), zf: lerp(a.zf, b.zf, t), zb: lerp(a.zb, b.zb, t) };
+      return { y, rx: lerp(a.rx, b.rx, t), zf: lerp(a.zf, b.zf, t), zb: lerp(a.zb, b.zb, t), cz: lerp(a.cz || 0, b.cz || 0, t) };
     }
   }
   return { ...torso[torso.length - 1] };
@@ -68,29 +68,49 @@ function torsoAt(torso, y) {
  * Coque de buste / robe / manteau de yBottom à yTop. Sous les hanches, l'enveloppe englobe les deux jambes
  * et s'évase (flare), comme un tissu qui tombe des hanches.
  */
+/** Demi-largeur extérieure des jambes (|cx| + rx) à la hauteur y — 0 hors des jambes. */
+function legOuter(k, y) {
+  let best = 0;
+  for (const side of [-1, 1]) {
+    const secs = k.leg(side);
+    for (let i = 0; i < secs.length - 1; i++) {
+      const a = secs[i], b = secs[i + 1];
+      if (y <= a.y && y >= b.y) {
+        const t = (a.y - y) / Math.max(1e-6, a.y - b.y);
+        best = Math.max(best, Math.abs(lerp(a.cx || 0, b.cx || 0, t)) + lerp(a.rx, b.rx, t));
+      }
+    }
+  }
+  return best;
+}
+
 function shellKeys(k, yBottom, yTop, ease, flare = 0) {
-  const hip = torsoAt(k.torso, 0.535);
+  const hipY = k.L.hip;
+  const hip = torsoAt(k.torso, hipY);
   const keys = [];
   const steps = Math.max(4, Math.round((yTop - yBottom) / 0.02));
   for (let i = 0; i <= steps; i++) {
     const y = lerp(yBottom, yTop, i / steps);
     let s;
-    if (y < 0.535) {
-      const d = 0.535 - y;
-      s = { y, rx: hip.rx + flare * d, zf: hip.zf + 0.012 + flare * d * 0.55, zb: hip.zb + 0.006 + flare * d * 0.55 };
-    } else s = torsoAt(k.torso, y);
-    keys.push({ y, rx: s.rx + ease, zf: s.zf + ease, zb: s.zb + ease });
+    if (y < hipY) {
+      // Sous les hanches : enveloppe des deux jambes (au moins la largeur des hanches) + évasement
+      const d = hipY - y;
+      s = { y, rx: Math.max(hip.rx, legOuter(k, y) + 0.006) + flare * d, zf: hip.zf + 0.012 + flare * d * 0.55, zb: hip.zb + 0.006 + flare * d * 0.55, cz: hip.cz || 0 };
+    } else s = { ...torsoAt(k.torso, y) };
+    if (y < hipY + 0.04) s.rx = Math.max(s.rx, legOuter(k, y) + 0.006);
+    keys.push({ y, rx: s.rx + ease, zf: s.zf + ease, zb: s.zb + ease, cz: s.cz || 0 });
   }
   return keys;
 }
 
 function legKeys(k, side, yEnd, ease, coupe) {
   const src = k.leg(side).filter((s) => s.y >= yEnd - 1e-6);
-  const thigh = src.find((s) => s.y <= 0.38) || src[src.length - 1];
+  const kneeLine = k.L.knee + 0.08;
+  const thigh = src.find((s) => s.y <= kneeLine) || src[src.length - 1];
   // Jambe droite ou ample : le tissu tombe verticalement sous le genou au lieu de suivre le mollet
   const fall = { 'Ajustée': 0.0, 'Droite': 0.78, 'Ample': 0.95, 'Oversize': 1.05 }[coupe] ?? 0.78;
   const keys = src.map((s) => {
-    const minR = s.y < 0.38 ? thigh.rx * fall : 0;
+    const minR = s.y < kneeLine ? thigh.rx * fall : 0;
     return { ...s, rx: Math.max(s.rx, minR) + ease, zf: Math.max(s.zf, minR) + ease, zb: Math.max(s.zb, minR) + ease };
   });
   const last = keys[keys.length - 1];
@@ -99,7 +119,7 @@ function legKeys(k, side, yEnd, ease, coupe) {
 }
 
 function sleeveKeys(k, side, end, ease) {
-  const yEnd = end === 'courtes' ? 0.7 : 0.475;
+  const yEnd = end === 'courtes' ? k.L.shoulder - 0.1 : k.L.wrist + 0.005;
   const arm = k.arm(side).filter((s) => s.y >= yEnd - 1e-6).map((s) => ({ ...s, rx: s.rx + ease, zf: s.zf + ease, zb: s.zb + ease }));
   const last = arm[arm.length - 1];
   if (last.y > yEnd + 0.005) {
@@ -194,14 +214,16 @@ const fabricMat = (map, extra = {}) => new THREE.MeshStandardMaterial({ map, rou
  * Construit le vêtement 3D.
  * @param garment fiche du vêtement
  * @param images  { front: HTMLImageElement, back?: HTMLImageElement }
- * @param morpho  { taille, epaules, tour_taille, hanches }
+ * @param k       sections et repères du corps (bodyKeys() procédural ou corps GLB mesuré)
  * @param adjust  { ampleur = 0, longueur = 0 } (fractions de la hauteur)
  * @returns THREE.Group | null (accessoire sans représentation 3D)
  */
-export function buildGarment3D(garment, images, morpho, adjust = {}) {
+export function buildGarment3D(garment, images, k, adjust = {}) {
   const tpl = templateFor(garment);
   if (!tpl || !images.front) return null;
-  const k = bodyKeys(morpho);
+  const L = k.L;
+  const val = (x) => (typeof x === 'function' ? x(L) : x);
+  const top = L.neck - 0.013; // encolure
   const ease = (EASE[garment.coupe] ?? 0.011) + (LAYER[tpl.kind] || 0) + (tpl.puff || 0) + (adjust.ampleur || 0);
   const dl = adjust.longueur || 0; // allonge (+) ou raccourcit (−) l'ourlet
   const sleeveEase = Math.min(0.02, ease * 0.45 + 0.004); // une manche reste plus près du bras que le corps du vêtement
@@ -242,18 +264,20 @@ export function buildGarment3D(garment, images, morpho, adjust = {}) {
     for (const s of [-1, 1]) add(cylindricalUV(loft(sleeveKeys(k, s, end, sEase), { capTop: false, capBottom: false }), 2), swatchMat);
   };
   const collar = (e) => {
+    const r0 = k.neckR, cz = k.neckCz || 0;
     const keys = [
-      { y: 0.826, rx: 0.044 + e * 0.6, zf: 0.042 + e * 0.6, zb: 0.04 + e * 0.6 },
-      { y: 0.846, rx: 0.039 + e * 0.5, zf: 0.037 + e * 0.5, zb: 0.037 + e * 0.5 },
-      { y: 0.862, rx: 0.037 + e * 0.5, zf: 0.034 + e * 0.5, zb: 0.036 + e * 0.5 },
+      { y: L.neck - 0.02, cz, rx: r0 * 1.22 + e * 0.6, zf: r0 * 1.17 + e * 0.6, zb: r0 * 1.11 + e * 0.6 },
+      { y: L.neck, cz, rx: r0 * 1.08 + e * 0.5, zf: r0 * 1.03 + e * 0.5, zb: r0 * 1.03 + e * 0.5 },
+      { y: L.neck + 0.016, cz, rx: r0 * 1.03 + e * 0.5, zf: r0 * 0.95 + e * 0.5, zb: r0 + e * 0.5 },
     ];
     add(cylindricalUV(loft(keys, { capTop: false, capBottom: false }), 2), swatchMat);
   };
   const trousers = (legEnd, pEase, withPelvis = true) => {
-    const pelvis = shellKeys(k, 0.47, 0.627, pEase);
+    const waistTop = L.waist + 0.005;
+    const pelvis = shellKeys(k, L.crotch, waistTop, pEase);
     const legs = [-1, 1].map((s) => legKeys(k, s, legEnd - dl, pEase, garment.coupe));
     const [xMin, xMax] = xRange([...pelvis, ...legs.flat()]);
-    const yTop = 0.627, yBot = Math.min(...legs.map((l) => l[l.length - 1].y));
+    const yTop = waistTop, yBot = Math.min(...legs.map((l) => l[l.length - 1].y));
     const parts = withPelvis ? [loft(pelvis, { capTop: false, capBottom: true })] : [];
     parts.push(...legs.map((l) => loft(l.slice().reverse(), { capTop: false, capBottom: false })));
     for (const geo of parts) {
@@ -265,50 +289,52 @@ export function buildGarment3D(garment, images, morpho, adjust = {}) {
   switch (tpl.kind) {
     case 'haut':
     case 'veste': {
-      body(shellKeys(k, tpl.hem - dl, 0.833, ease, tpl.flare || 0), Boolean(tpl.sleeves));
+      body(shellKeys(k, val(tpl.hem) - dl, top, ease, tpl.flare || 0), Boolean(tpl.sleeves));
       if (tpl.sleeves) sleeves(tpl.sleeves, sleeveEase);
       if (tpl.collar) collar(ease);
       break;
     }
     case 'robe':
-      body(shellKeys(k, tpl.hem - dl, 0.833, ease, 0.24), false);
+      body(shellKeys(k, val(tpl.hem) - dl, top, ease, 0.24), false);
       break;
     case 'jupe':
-      body(shellKeys(k, tpl.hem - dl, 0.627, ease, 0.2), false);
+      body(shellKeys(k, val(tpl.hem) - dl, L.waist + 0.005, ease, 0.2), false);
       break;
     case 'bas':
-      trousers(tpl.legEnd, ease);
+      trousers(val(tpl.legEnd), ease);
       break;
     case 'combinaison':
-      body(shellKeys(k, 0.5, 0.833, ease), true);
+      body(shellKeys(k, L.crotch + 0.032, top, ease), true);
       sleeves('longues', sleeveEase);
-      trousers(0.058, ease - 0.002, true);
+      trousers(L.ankle - 0.002, ease - 0.002, true);
       break;
     case 'costume':
-      body(shellKeys(k, 0.45 - dl, 0.833, ease, 0.02), true);
+      body(shellKeys(k, L.crotch - 0.018 - dl, top, ease, 0.02), true);
       sleeves('longues', sleeveEase);
       collar(ease);
-      trousers(0.058, ease - 0.016);
+      trousers(L.ankle - 0.002, ease - 0.016);
       break;
     case 'chaussures': {
       // Photo de profil projetée sur le côté de chaque chaussure (miroir pour le pied droit)
-      const L = frontL;
+      const L0 = frontL;
       for (const s of [-1, 1]) {
-        const upper = ellipsoid(0.039, 0.034, 0.088);
-        upper.translate(s * 0.047, 0.03, 0.034);
+        const f = k.feet[s];
+        const rx = f.rx + 0.009, rz = f.rz + 0.016, ry = Math.max(0.03, f.h * 0.78);
+        const upper = ellipsoid(rx, ry, rz);
+        upper.translate(f.cx, ry * 0.85, f.cz);
         const p = upper.attributes.position;
         const uv = new Float32Array(p.count * 2);
         for (let i = 0; i < p.count; i++) {
-          let fz = (p.getZ(i) - (0.034 - 0.088)) / (0.176);
+          let fz = (p.getZ(i) - (f.cz - rz)) / (2 * rz);
           if (s > 0) fz = 1 - fz;
-          const fy = (0.064 - p.getY(i)) / 0.064;
-          uv[i * 2] = lerp(L.box.x0, L.box.x1, THREE.MathUtils.clamp(fz, 0, 1));
-          uv[i * 2 + 1] = 1 - lerp(L.box.y0, L.box.y0 + (L.box.y1 - L.box.y0) * 0.55, THREE.MathUtils.clamp(fy, 0, 1));
+          const fy = (ry * 1.85 - p.getY(i)) / (ry * 1.85);
+          uv[i * 2] = lerp(L0.box.x0, L0.box.x1, THREE.MathUtils.clamp(fz, 0, 1));
+          uv[i * 2 + 1] = 1 - lerp(L0.box.y0, L0.box.y0 + (L0.box.y1 - L0.box.y0) * 0.55, THREE.MathUtils.clamp(fy, 0, 1));
         }
         upper.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
         add(upper, fabricMat(frontTex, { roughness: 0.55, side: THREE.FrontSide }));
-        const sole = ellipsoid(0.041, 0.008, 0.09);
-        sole.translate(s * 0.047, 0.006, 0.034);
+        const sole = ellipsoid(rx + 0.002, 0.008, rz + 0.003);
+        sole.translate(f.cx, 0.006, f.cz);
         add(sole, new THREE.MeshStandardMaterial({ color: '#ECEAE5', roughness: 0.7 }));
       }
       break;
@@ -317,13 +343,16 @@ export function buildGarment3D(garment, images, morpho, adjust = {}) {
       const ring = new THREE.TorusGeometry(0.052, 0.02, 24, 64);
       ring.rotateX(Math.PI / 2);
       ring.scale(1, 1.4, 0.95);
-      ring.translate(0, 0.822, 0.004);
+      ring.scale(k.neckR / 0.036, 1, k.neckR / 0.036);
+      ring.translate(0, L.neck - 0.024, (k.neckCz || 0) + 0.004);
       add(cylindricalUV(ring, 3), swatchMat);
       for (const [cx, len] of [[-0.03, 0.2], [0.035, 0.16]]) {
+        const y0 = L.neck - 0.036, chest = torsoAt(k.torso, L.shoulder - 0.06);
+        const zc = (chest.cz || 0) + chest.zf + ease + 0.01;
         const tail = loft([
-          { y: 0.81 - len, cx, cz: 0.098, rx: 0.03, zf: 0.007, zb: 0.007 },
-          { y: 0.81 - len / 2, cx, cz: 0.096, rx: 0.031, zf: 0.008, zb: 0.008 },
-          { y: 0.81, cx: cx * 0.8, cz: 0.085, rx: 0.028, zf: 0.01, zb: 0.01 },
+          { y: y0 - len, cx, cz: zc, rx: 0.03, zf: 0.007, zb: 0.007 },
+          { y: y0 - len / 2, cx, cz: zc - 0.002, rx: 0.031, zf: 0.008, zb: 0.008 },
+          { y: y0, cx: cx * 0.8, cz: zc - 0.013, rx: 0.028, zf: 0.01, zb: 0.01 },
         ]);
         add(cylindricalUV(tail, 1), swatchMat);
       }
@@ -331,14 +360,15 @@ export function buildGarment3D(garment, images, morpho, adjust = {}) {
     }
     case 'bonnet': {
       const cap = new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI * 0.52);
-      cap.scale(0.059, 0.08, 0.069);
+      const hd = k.head;
+      cap.scale(hd.rx * 1.09, hd.ry * 1.1, hd.rz * 1.09);
       cap.rotateX(-0.12);
-      cap.translate(0, 0.935, 0.008);
+      cap.translate(hd.cx, hd.cy + hd.ry * 0.1, hd.cz);
       add(cylindricalUV(cap, 3), swatchMat);
       break;
     }
     case 'ceinture': {
-      const keys = shellKeys(k, 0.612, 0.63, 0.012 + (adjust.ampleur || 0));
+      const keys = shellKeys(k, L.waist - 0.01, L.waist + 0.008, 0.012 + (adjust.ampleur || 0));
       add(cylindricalUV(loft(keys, { capTop: false, capBottom: false }), 6), swatchMat);
       break;
     }

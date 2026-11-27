@@ -13,6 +13,7 @@ import { GarmentForm } from '../components/GarmentForm.jsx';
 import { RetouchEditor } from '../components/RetouchEditor.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
 import { IconArchive, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush } from '../components/Icons.jsx';
+import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from '../services/colorimetry.js';
 
 const SORTS = [
   { value: 'recent', label: 'Ajout récent' },
@@ -163,8 +164,22 @@ export function WardrobeView({ navigate }) {
   );
 }
 
+/** Compatibilité de la couleur de la pièce avec la saison colorimétrique du profil (règle R7). */
+function ColorimetryChip({ garment, saison }) {
+  if (!saison || !nearFace(garment)) return null;
+  const m = colorMatch(garment.code_hex, saison);
+  if (!m) return null;
+  const tone = m.statut === 'eviter' ? 'text-[var(--dr-color-bad)]' : m.statut === 'eloignee' ? 'text-muted' : 'text-ink';
+  return (
+    <p className={cx('mt-3 flex items-center gap-1.5 text-[12px]', tone)} title={`Écart CIEDE2000 : ${m.ecart}`}>
+      <Swatch hex={m.proche.hex} size={10} />
+      Colorimétrie {SAISONS_COULEUR[saison].nom} : {STATUT_LABEL[m.statut].toLowerCase()} (proche de {m.proche.nom.toLowerCase()})
+    </p>
+  );
+}
+
 function GarmentDetail({ id, onClose }) {
-  const { garmentsById, updateGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage } = useDressing();
+  const { garmentsById, updateGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage, profil } = useDressing();
   const backInput = useRef(null);
   const garment = garmentsById[id];
   const [draft, setDraft] = useState(() => ({ ...garment }));
@@ -275,6 +290,7 @@ function GarmentDetail({ id, onClose }) {
             <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => backInput.current.click()}>{busy === 'dos' ? <Spinner /> : null}{garment.image_dos_path ? 'Remplacer' : 'Ajouter'}</Button>
             <input ref={backInput} type="file" accept="image/*" className="hidden" onChange={(e) => { addBack(e.target.files[0]); e.target.value = ''; }} />
           </div>
+          <ColorimetryChip garment={garment} saison={profil?.colorimetrie?.saison} />
           <p className="mt-3 text-[12px] text-faint">{garment.id} · ajoutée le {formatDateShort(garment.date_ajout)}</p>
         </div>
         <GarmentForm value={draft} onChange={setDraft} />

@@ -1,9 +1,10 @@
-// Moteur de règles déterministe — traduction exécutable de styling_skill.xml (R0 à R6).
+// Moteur de règles déterministe — traduction exécutable de styling_skill.xml (R0 à R7).
 // Il contrôle TOUTE tenue, quelle que soit sa source (manuelle, règles locales, Gemini, Claude) :
 // l'IA propose, les règles vérifient. Les seuils chiffrés doivent rester alignés avec le XML.
 
 import { isNeutral, lightness, normalize } from '../lib/color.js';
 import { seasonOf } from '../lib/format.js';
+import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from './colorimetry.js';
 
 export const SEUILS = {
   maxCouleurs: 3,
@@ -47,7 +48,8 @@ const fail = (id, nom, detail) => ({ id, nom, statut: 'echec', detail });
 /**
  * Évalue une tenue.
  * @param {object[]} items  pièces (objets de dressing.json)
- * @param {object}   ctx    { meteo: {ressenti, precipitations, probabilite_pluie, vent} | null, date: 'AAAA-MM-JJ' }
+ * @param {object}   ctx    { meteo: {ressenti, precipitations, probabilite_pluie, vent} | null, date: 'AAAA-MM-JJ',
+ *                            colorimetrie: { saison } | null (profil.json) }
  * @returns {{ score:number, bloquant:boolean, resultats:object[] }}
  */
 export function evaluateOutfit(items, ctx = {}) {
@@ -123,6 +125,19 @@ export function evaluateOutfit(items, ctx = {}) {
     res.push(warn('R6', 'Thermique', `Hors saison (${saison}) : ${horsSaison.map((g) => g.nom).join(', ')}.`));
   } else {
     res.push(ok('R6', 'Thermique', 'Pas de météo fournie ; saison respectée.'));
+  }
+
+  // R7 — colorimétrie personnelle (pièces portées près du visage), jamais bloquante
+  const saisonCouleur = ctx.colorimetrie?.saison && SAISONS_COULEUR[ctx.colorimetrie.saison];
+  if (saisonCouleur) {
+    const visage = items.filter((g) => g && nearFace(g) && !isNeutral(g))
+      .map((g) => ({ g, m: colorMatch(g.code_hex, ctx.colorimetrie.saison) })).filter((x) => x.m);
+    const aEviter = visage.filter((x) => x.m.statut === 'eviter');
+    const eloignees = visage.filter((x) => x.m.statut === 'eloignee');
+    if (aEviter.length) res.push(warn('R7', 'Colorimétrie', `${aEviter.map((x) => x.g.nom).join(', ')} : couleur à éviter près du visage (${saisonCouleur.nom}) — l'écarter du visage ou intercaler un neutre de ta palette.`));
+    else if (eloignees.length) res.push(ok('R7', 'Colorimétrie', `${eloignees.map((x) => x.g.nom).join(', ')} hors palette ${saisonCouleur.nom} : acceptable, encore mieux avec une écharpe ou un col de ta palette.`));
+    else if (visage.length) res.push(ok('R7', 'Colorimétrie', `Couleurs près du visage ${visage.map((x) => STATUT_LABEL[x.m.statut].toLowerCase()).join(' / ')} pour ${saisonCouleur.nom}.`));
+    else res.push(ok('R7', 'Colorimétrie', 'Neutres près du visage.'));
   }
 
   const penalite = res.reduce((p, x) => p + (x.statut === 'echec' ? 25 : x.statut === 'avertissement' ? 8 : 0), 0);

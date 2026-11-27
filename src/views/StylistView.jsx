@@ -21,7 +21,8 @@ import { IconCopy, IconImage, IconSparkle } from '../components/Icons.jsx';
 const DAYS = [{ i: 0, label: 'Aujourd’hui' }, { i: 1, label: 'Demain' }, { i: 2, label: 'Après-demain' }];
 
 export function StylistView({ navigate }) {
-  const { garments, garmentsById, settings, skillXml, saveOutfit, setJournalEntry, notify } = useDressing();
+  const { garments, garmentsById, settings, skillXml, saveOutfit, setJournalEntry, notify, profil } = useDressing();
+  const colorimetrie = profil?.colorimetrie || null;
   const weather = useWeather();
   const [day, setDay] = useState(0);
   const [occasion, setOccasion] = useState('Décontracté');
@@ -46,7 +47,7 @@ export function StylistView({ navigate }) {
       return {
         nom: t.nom || 'Proposition', vetements: ids, occasion: t.occasion || occasion, justification: t.justification || '',
         manques: t.manques || [], rejected, source,
-        evaluation: evaluateOutfit(ids.map((id) => garmentsById[id]), { meteo, date }),
+        evaluation: evaluateOutfit(ids.map((id) => garmentsById[id]), { meteo, date, colorimetrie }),
       };
     }).filter((t) => t.vetements.length);
   }
@@ -56,13 +57,13 @@ export function StylistView({ navigate }) {
     setResults([]);
     try {
       if (engine === 'regles') {
-        const out = generateOutfits(garments, { meteo, occasion, date, count: 3 });
+        const out = generateOutfits(garments, { meteo, occasion, date, count: 3, colorimetrie });
         if (!out.length) notify('Aucune combinaison ne respecte les règles : élargis l’occasion ou complète le dressing.');
         setResults(out);
       } else {
         const { data: raw, model } = await suggestOutfits(settings, {
           system: stylistSystem(skillXml),
-          userPrompt: stylistUserPrompt({ garments, meteo, occasion, date, count: 3, inspiration: Boolean(inspiration), notes }),
+          userPrompt: stylistUserPrompt({ garments, meteo, occasion, date, count: 3, inspiration: Boolean(inspiration), notes, colorimetrie }),
           inspirationBlob: inspiration?.blob,
           onStatus: setStatus,
         });
@@ -73,7 +74,7 @@ export function StylistView({ navigate }) {
       }
     } catch (e) {
       notify(`${e.message} Bascule sur les règles locales.`, 'error');
-      setResults(generateOutfits(garments, { meteo, occasion, date, count: 3 }));
+      setResults(generateOutfits(garments, { meteo, occasion, date, count: 3, colorimetrie }));
     } finally {
       setLoading(false);
       setStatus('');

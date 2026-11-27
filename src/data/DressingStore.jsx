@@ -23,6 +23,7 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
   const [state, setState] = useState({
     status: 'loading', error: null, offline: false,
     dressing: normalizeDoc('dressing'), tenues: normalizeDoc('tenues'), journal: normalizeDoc('journal'),
+    profil: normalizeDoc('profil'),
     skillXml: bundledSkill,
   });
   const [pending, setPending] = useState(0);
@@ -33,7 +34,9 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
   const [imgVersion, setImgVersion] = useState(0); // incrémenté après une retouche → rechargement des vignettes
   const stateRef = useRef(state);
   stateRef.current = state;
-  const inflight = useRef({ dressing: 0, tenues: 0, journal: 0 });
+  const inflight = useRef({ dressing: 0, tenues: 0, journal: 0, profil: 0 });
+  const profilTimer = useRef(null);
+  const profilPatch = useRef(null);
   const urlCache = useRef(new Map());
 
   // ------------------------------------------------------------------ notifications
@@ -51,9 +54,18 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
       setState((s) => ({
         ...s, status: 'ready', offline: data.offline,
         dressing: data.dressing, tenues: data.tenues, journal: data.journal,
+        profil: data.profil || normalizeDoc('profil'),
         skillXml: data.skillXml || bundledSkill,
       }));
       setPending(adapter.pendingCount());
+      // Migration : la morphologie était un réglage de l'appareil (settings.mannequin) avant profil.json
+      const old = settings.mannequin;
+      if (!data.offline && data.profil && !data.profil.updated_at && old && (old.sexe || old.taille !== 178 || old.epaules !== 1 || old.tour_taille !== 1 || old.hanches !== 1 || old.finition)) {
+        const patch = { morphologie: { taille: old.taille, epaules: old.epaules, tour_taille: old.tour_taille, hanches: old.hanches } };
+        if (old.sexe) patch.sexe = old.sexe;
+        if (old.finition) patch.finition = old.finition;
+        dispatch({ collection: 'profil', type: 'profil.set', payload: { patch } }).catch(() => {});
+      }
       if (data.offline) notify('Hors ligne : affichage du cache local. Les modifications seront synchronisées au retour du réseau.');
     } catch (e) {
       setState((s) => ({ ...s, status: 'error', error: e.message }));
@@ -86,7 +98,8 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     try {
       const res = await adapter.apply(op);
       // Si plus aucune écriture en vol sur la collection, on adopte la version fusionnée distante
-      if (res?.doc && inflight.current[op.collection] === 1) {
+      // (sauf profil avec une modification en attente : elle serait masquée jusqu'au prochain envoi)
+      if (res?.doc && inflight.current[op.collection] === 1 && !(op.collection === 'profil' && profilPatch.current)) {
         setState((s) => ({ ...s, [op.collection]: res.doc }));
       }
       if (res?.queued) setState((s) => ({ ...s, offline: true }));
@@ -187,6 +200,22 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
       await dispatch({ collection: 'tenues', type: 'outfit.upsert', payload: { item } });
       return item;
     },
+    /**
+     * Met à jour le profil. Affichage immédiat ; écriture regroupée 1 s après la dernière modification
+     * (les curseurs de morphologie ne déclenchent pas un commit GitHub par mouvement).
+     */
+    updateProfil(patch) {
+      const merge = (a, b) => ({ ...a, ...b, ...(a?.morphologie || b.morphologie ? { morphologie: { ...(a?.morphologie || {}), ...(b.morphologie || {}) } } : {}) });
+      profilPatch.current = merge(profilPatch.current || {}, patch);
+      setState((s) => ({ ...s, profil: applyOp(s.profil, { collection: 'profil', type: 'profil.set', payload: { patch } }) }));
+      clearTimeout(profilTimer.current);
+      profilTimer.current = setTimeout(() => {
+        const p = profilPatch.current;
+        profilPatch.current = null;
+        if (p) dispatch({ collection: 'profil', type: 'profil.set', payload: { patch: p } }).catch(() => {});
+      }, 1000);
+    },
+
     deleteOutfit: (id) => dispatch({ collection: 'tenues', type: 'outfit.delete', payload: { id } }),
 
     /**
@@ -285,6 +314,7 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     garments: state.dressing.vetements,
     outfits: state.tenues.tenues,
     entries: state.journal.entrees,
+    profil: state.profil.profil,
     garmentsById: Object.fromEntries(state.dressing.vetements.map((g) => [g.id, g])),
     pending, toasts, settings, adapter, analysis, imgVersion,
     reload, flush, notify, getImageUrl, updateSettings, dispatch, analyzePending,

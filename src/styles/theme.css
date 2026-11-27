@@ -1,38 +1,58 @@
 /*
-  theme.css — Jetons de design du module Dressing.
-  Toutes les couleurs, typographies, rayons et espacements passent par ces variables préfixées --dr-.
-  Intégration dans l'application centrale : redéfinir ces variables (sur :root ou sur .dr-root)
+  theme.css — Jetons de design du module Dressing (direction « minimal tech moderne »).
+  Toutes les couleurs, typographies, rayons, ombres et espacements passent par ces variables --dr-*.
+  Intégration dans l'application centrale : redéfinir ces variables (sur :root ou .dr-root)
   pour aligner le module sur la palette commune, sans toucher aux composants.
 */
 
 :root {
-  /* Palette éditoriale */
-  --dr-color-bg: #FAF9F6;          /* fond albâtre */
-  --dr-color-surface: #FFFFFF;     /* cartes */
-  --dr-color-ink: #1A1A1A;         /* texte principal, anthracite profond */
-  --dr-color-muted: #6E6B66;       /* métadonnées */
-  --dr-color-faint: #A6A29B;       /* textes tertiaires, placeholders */
-  --dr-color-line: #E5E2DC;        /* bordures fines */
-  --dr-color-line-strong: #CFCAC1;
-  --dr-color-accent: #4F5D6B;      /* accent discret : ardoise */
-  --dr-color-accent-soft: #E9ECEF;
+  /* Surfaces */
+  --dr-color-bg: #F5F5F6;            /* fond général, gris très clair neutre */
+  --dr-color-surface: #FFFFFF;       /* cartes, panneaux */
+  --dr-color-surface-2: #FAFAFA;     /* fonds secondaires, zones d'image */
+  --dr-color-glass: rgba(255, 255, 255, 0.72); /* en-tête et barres flottantes (avec flou) */
 
-  /* États (couleurs douces, jamais agressives) */
-  --dr-color-ok: #3E5566;
-  --dr-color-ok-soft: #E8EEF2;
-  --dr-color-warn: #7A6232;
-  --dr-color-warn-soft: #F5EEDD;
-  --dr-color-bad: #8A4B45;
-  --dr-color-bad-soft: #F4E4E1;
+  /* Texte */
+  --dr-color-ink: #0E0E10;           /* texte principal */
+  --dr-color-muted: #6B6B73;         /* texte secondaire */
+  --dr-color-faint: #A3A3AB;         /* texte tertiaire, placeholders */
 
-  /* Typographies */
-  --dr-font-serif: 'Cormorant Garamond', 'Times New Roman', Georgia, serif;
-  --dr-font-sans: 'Jost Variable', 'Jost', 'Helvetica Neue', Arial, sans-serif;
+  /* Lignes */
+  --dr-color-line: #E8E8EB;
+  --dr-color-line-strong: #D6D6DB;
 
-  /* Formes et espacements */
-  --dr-radius: 2px;
-  --dr-radius-lg: 4px;
-  --dr-space-page: clamp(1rem, 4vw, 3rem);
-  --dr-shadow-soft: 0 1px 2px rgba(26, 26, 26, 0.04), 0 8px 24px rgba(26, 26, 26, 0.05);
+  /* Accent : bleu ardoise discret */
+  --dr-color-accent: #3E5C7E;
+  --dr-color-accent-soft: #EDF1F6;
+
+  /* États (doux, jamais agressifs) */
+  --dr-color-ok: #3E5C7E;
+  --dr-color-ok-soft: #EDF1F6;
+  --dr-color-warn: #8A6A2F;
+  --dr-color-warn-soft: #F7F1E4;
+  --dr-color-bad: #9A4A44;
+  --dr-color-bad-soft: #F7E9E7;
+
+  /* Typographie : une seule famille sans-serif, hiérarchie par la graisse et l'interlettrage */
+  --dr-font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --dr-font-display: var(--dr-font-sans);
+
+  /* Formes */
+  --dr-radius: 10px;                 /* boutons, champs */
+  --dr-radius-lg: 16px;              /* cartes, panneaux */
+  --dr-radius-xl: 22px;              /* feuilles modales, barre mobile */
+
+  /* Ombres */
+  --dr-shadow-1: 0 1px 2px rgba(14, 14, 16, 0.04);
+  --dr-shadow-2: 0 1px 2px rgba(14, 14, 16, 0.04), 0 8px 24px -6px rgba(14, 14, 16, 0.08);
+  --dr-shadow-3: 0 2px 6px rgba(14, 14, 16, 0.05), 0 24px 48px -12px rgba(14, 14, 16, 0.16);
+  /* Ombre portée des vêtements détourés (effet « posé sur la surface ») */
+  --dr-garment-shadow: drop-shadow(0 14px 14px rgba(14, 14, 16, 0.13)) drop-shadow(0 2px 3px rgba(14, 14, 16, 0.08));
+
+  /* Espacements */
+  --dr-space-page: clamp(1rem, 4vw, 2.75rem);
   --dr-nav-height: 64px;
+
+  /* Animation */
+  --dr-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }

@@ -7,9 +7,9 @@ import { OCCASIONS } from '../data/schema.js';
 import { addDays, formatDateLong, todayISO } from '../lib/format.js';
 import { generateOutfits } from '../services/outfitEngine.js';
 import { evaluateOutfit } from '../services/stylingRules.js';
-import { suggestOutfits } from '../services/gemini.js';
+import { suggestOutfits } from '../services/ai.js';
 import { claudeDesktopStylistPrompt, stylistSystem, stylistUserPrompt } from '../services/prompts.js';
-import { isGeminiReady } from '../services/settings.js';
+import { isAIReady } from '../services/settings.js';
 import { weatherForDay } from '../services/weather.js';
 import { useWeather } from '../components/useWeather.js';
 import { CityPicker } from '../components/CityPicker.jsx';
@@ -26,10 +26,11 @@ export function StylistView({ navigate }) {
   const [day, setDay] = useState(0);
   const [occasion, setOccasion] = useState('Décontracté');
   const [notes, setNotes] = useState('');
-  const [engine, setEngine] = useState(isGeminiReady(settings) ? 'gemini' : 'regles');
+  const [engine, setEngine] = useState(isAIReady(settings) ? 'gemini' : 'regles');
   const [inspiration, setInspiration] = useState(null); // { blob, url }
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState('');
   const [cityOpen, setCityOpen] = useState(false);
   const fileRef = useRef(null);
 
@@ -59,11 +60,13 @@ export function StylistView({ navigate }) {
         if (!out.length) notify('Aucune combinaison ne respecte les règles : élargis l’occasion ou complète le dressing.');
         setResults(out);
       } else {
-        const raw = await suggestOutfits({
-          apiKey: settings.gemini.apiKey, model: settings.gemini.model, system: stylistSystem(skillXml),
+        const { data: raw, model } = await suggestOutfits(settings, {
+          system: stylistSystem(skillXml),
           userPrompt: stylistUserPrompt({ garments, meteo, occasion, date, count: 3, inspiration: Boolean(inspiration), notes }),
           inspirationBlob: inspiration?.blob,
+          onStatus: setStatus,
         });
+        notify(`Propositions générées par ${model}.`);
         const out = validate(raw, 'ia-gemini');
         if (!out.length) throw new Error('Gemini n’a renvoyé aucune tenue exploitable.');
         setResults(out);
@@ -73,6 +76,7 @@ export function StylistView({ navigate }) {
       setResults(generateOutfits(garments, { meteo, occasion, date, count: 3 }));
     } finally {
       setLoading(false);
+      setStatus('');
     }
   }
 
@@ -112,10 +116,10 @@ export function StylistView({ navigate }) {
             <div className="dr-label mb-2">Moteur</div>
             <div className="flex flex-wrap gap-2">
               <Chip active={engine === 'regles'} onClick={() => setEngine('regles')}>Règles locales</Chip>
-              <Chip active={engine === 'gemini'} onClick={() => setEngine('gemini')} disabled={!isGeminiReady(settings)} className="disabled:opacity-40">Gemini</Chip>
+              <Chip active={engine === 'gemini'} onClick={() => setEngine('gemini')} disabled={!isAIReady(settings)}>IA (Gemini + secours)</Chip>
               <Chip active={engine === 'claude'} onClick={() => setEngine('claude')}>Claude Desktop</Chip>
             </div>
-            {!isGeminiReady(settings) && <p className="mt-2 text-xs text-faint">Ajoute ta clé Google AI Studio dans Réglages pour activer Gemini.</p>}
+            {!isAIReady(settings) && <p className="mt-2 text-[12px] text-faint">Ajoute une clé Gemini (ou un fournisseur de secours) dans Réglages pour activer l&apos;IA.</p>}
           </div>
           <input className="dr-input" placeholder="Précisions (facultatif) : rendez-vous client, beaucoup de marche…" value={notes} onChange={(e) => setNotes(e.target.value)} />
           {engine === 'gemini' && (
@@ -125,7 +129,7 @@ export function StylistView({ navigate }) {
               {inspiration ? (
                 <>
                   <img src={inspiration.url} alt="Inspiration" className="h-16 w-14 border border-line object-cover" />
-                  <span className="text-xs text-muted">Silhouette à reproduire avec ton dressing</span>
+                  <span className="text-[12px] text-muted">Silhouette à reproduire avec ton dressing</span>
                   <Button variant="ghost" size="sm" onClick={() => setInspiration(null)}>Retirer</Button>
                 </>
               ) : (
@@ -149,12 +153,17 @@ export function StylistView({ navigate }) {
             <div className="dr-label">Prompt pour Claude Desktop</div>
             <Button size="sm" variant="secondary" onClick={() => navigator.clipboard.writeText(claudePrompt).then(() => notify('Prompt copié.'))}><IconCopy size={15} /> Copier</Button>
           </div>
-          <pre className="whitespace-pre-wrap border border-line bg-bg p-4 text-xs leading-relaxed text-muted">{claudePrompt}</pre>
-          <p className="mt-3 text-xs text-faint">Claude lit et écrit directement dans le clone local de dressing-data. Pousse le dépôt puis actualise l&apos;application pour retrouver ses tenues dans le Studio.</p>
+          <pre className="whitespace-pre-wrap border border-line bg-bg p-4 text-[12px] leading-relaxed text-muted">{claudePrompt}</pre>
+          <p className="mt-3 text-[12px] text-faint">Claude lit et écrit directement dans le clone local de dressing-data. Pousse le dépôt puis actualise l&apos;application pour retrouver ses tenues dans le Studio.</p>
         </div>
       )}
 
-      {loading && <div className="flex justify-center py-16"><Spinner className="h-6 w-6" /></div>}
+      {loading && (
+        <div className="flex flex-col items-center gap-3 py-16 text-[13px] text-muted">
+          <Spinner className="h-6 w-6" />
+          {status || (engine === 'gemini' ? 'L\u2019IA compose tes tenues…' : 'Composition…')}
+        </div>
+      )}
 
       {!loading && engine !== 'claude' && results.length === 0 && (
         <Empty title="Prêt à composer">Choisis le jour et l&apos;occasion : chaque proposition est vérifiée par les six règles du référentiel de stylisme.</Empty>
@@ -164,14 +173,14 @@ export function StylistView({ navigate }) {
         {results.map((t, i) => {
           const items = t.vetements.map((id) => garmentsById[id]).filter(Boolean);
           return (
-            <article key={i} className="dr-card dr-fade flex flex-col overflow-hidden" style={{ animationDelay: `${i * 60}ms` }}>
+            <article key={i} className="dr-card dr-fade flex flex-col overflow-hidden transition-shadow hover:shadow-[var(--dr-shadow-2)]" style={{ animationDelay: `${i * 60}ms` }}>
               <OutfitCollage garments={items} />
               <div className="flex flex-1 flex-col p-5">
-                <div className="dr-label mb-1">{t.source === 'ia-gemini' ? 'Gemini' : 'Règles locales'} · {t.occasion}</div>
-                <h3 className="dr-title mb-3 text-2xl">{t.nom}</h3>
-                <p className="mb-4 text-sm leading-relaxed text-muted">{t.justification}</p>
-                {t.manques?.length > 0 && <p className="mb-3 text-xs text-warn">Sans équivalent : {t.manques.join(', ')}</p>}
-                {t.rejected?.length > 0 && <p className="mb-3 text-xs text-faint">Identifiants ignorés (inexistants) : {t.rejected.join(', ')}</p>}
+                <div className="dr-label mb-1">{t.source === 'ia-gemini' ? 'IA' : 'Règles locales'} · {t.occasion}</div>
+                <h3 className="dr-title mb-2 text-[18px]">{t.nom}</h3>
+                <p className="mb-4 text-[13px] leading-relaxed text-muted">{t.justification}</p>
+                {t.manques?.length > 0 && <p className="mb-3 text-[12px] text-warn">Sans équivalent : {t.manques.join(', ')}</p>}
+                {t.rejected?.length > 0 && <p className="mb-3 text-[12px] text-faint">Identifiants ignorés (inexistants) : {t.rejected.join(', ')}</p>}
                 <div className="mb-5"><RuleBadges evaluation={t.evaluation} /></div>
                 <div className={cx('mt-auto flex flex-wrap gap-2')}>
                   <Button size="sm" onClick={() => wear(t)}>{day === 0 ? 'Porter' : 'Planifier'}</Button>

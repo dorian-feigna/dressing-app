@@ -5,7 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { applyOp } from './operations.js';
 import { COLLECTIONS, nextId, normalizeDoc } from './schema.js';
 import { createAdapter } from './adapters/createAdapter.js';
-import { loadSettings, saveSettings } from '../services/settings.js';
+import { loadSettings, saveSettings, isAIReady } from '../services/settings.js';
+import { analyzeGarment } from '../services/ai.js';
 import bundledSkill from '../styling/styling_skill.xml?raw';
 import { todayISO } from '../lib/format.js';
 
@@ -26,6 +27,10 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
   });
   const [pending, setPending] = useState(0);
   const [toasts, setToasts] = useState([]);
+  // File d'analyse IA des fiches « a_analyser » (relance automatique quand l'IA redevient disponible)
+  const [analysis, setAnalysis] = useState({ running: false, done: 0, total: 0, message: '' });
+  const analysisRun = useRef(false);
+  const [imgVersion, setImgVersion] = useState(0); // incrémenté après une retouche → rechargement des vignettes
   const stateRef = useRef(state);
   stateRef.current = state;
   const inflight = useRef({ dressing: 0, tenues: 0, journal: 0 });
@@ -108,13 +113,46 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
 
   // ------------------------------------------------------------------ actions métier
   const actions = useMemo(() => ({
-    async addGarment(item, blob) {
+    /**
+     * Ajoute une pièce. extras.sourceBlob / extras.maskBlob : photo d'origine et masque de détourage,
+     * conservés dans originals/ pour permettre une retouche ultérieure.
+     */
+    async addGarment(item, blob, extras = {}) {
       const url = URL.createObjectURL(blob);
       urlCache.current.set(item.image_path, url); // affichage immédiat, avant la fin de l'envoi
-      adapter.putImage(item.image_path, blob)
-        .then(() => setPending(adapter.pendingCount()))
-        .catch((e) => notify(`Image non envoyée : ${e.message}`, 'error'));
-      await dispatch({ collection: 'dressing', type: 'garment.add', payload: { item } });
+      const full = { ...item };
+      const uploads = [[item.image_path, blob]];
+      if (extras.sourceBlob && extras.maskBlob) {
+        full.original_path = `./originals/${item.id}.jpg`;
+        full.masque_path = `./originals/${item.id}_masque.png`;
+        uploads.push([full.original_path, extras.sourceBlob], [full.masque_path, extras.maskBlob]);
+      }
+      for (const [path, b] of uploads) {
+        adapter.putImage(path, b)
+          .then(() => setPending(adapter.pendingCount()))
+          .catch((e) => notify(`Fichier non envoyé (${path}) : ${e.message}`, 'error'));
+      }
+      await dispatch({ collection: 'dressing', type: 'garment.add', payload: { item: full } });
+    },
+    /** Remplace la découpe d'une pièce après retouche (et met à jour source + masque conservés). */
+    async retouchGarment(garment, { blob, sourceBlob, maskBlob, hex }) {
+      const old = urlCache.current.get(garment.image_path);
+      if (old) URL.revokeObjectURL(old);
+      urlCache.current.set(garment.image_path, URL.createObjectURL(blob));
+      await adapter.putImage(garment.image_path, blob);
+      const patch = {};
+      if (sourceBlob && maskBlob) {
+        const original = garment.original_path || `./originals/${garment.id}.jpg`;
+        const masque = garment.masque_path || `./originals/${garment.id}_masque.png`;
+        if (!garment.original_path) await adapter.putImage(original, sourceBlob);
+        await adapter.putImage(masque, maskBlob);
+        urlCache.current.delete(masque);
+        Object.assign(patch, { original_path: original, masque_path: masque });
+      }
+      setImgVersion((v) => v + 1);
+      await dispatch({ collection: 'dressing', type: 'garment.update', payload: { id: garment.id, patch: { ...patch, retouche_le: todayISO() } } });
+      setPending(adapter.pendingCount());
+      return hex;
     },
     updateGarment: (id, patch) => dispatch({ collection: 'dressing', type: 'garment.update', payload: { id, patch } }),
     async replaceImage(path, blob) {
@@ -169,6 +207,51 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     }
   }
 
+  /**
+   * Analyse séquentielle des fiches marquées a_analyser (4 s entre deux appels pour ménager les quotas).
+   * S'arrête à la première indisponibilité de l'IA : la file sera reprise au prochain lancement.
+   */
+  const analyzePending = useCallback(async ({ silent = false } = {}) => {
+    if (analysisRun.current || !isAIReady(settings)) return;
+    const queue = stateRef.current.dressing.vetements.filter((g) => g.a_analyser && !g.archive);
+    if (!queue.length) return;
+    analysisRun.current = true;
+    setAnalysis({ running: true, done: 0, total: queue.length, message: '' });
+    let done = 0;
+    try {
+      for (const g of queue) {
+        const url = await getImageUrl(g.image_path);
+        if (!url) continue;
+        const blob = await (await fetch(url)).blob();
+        const { patch } = await analyzeGarment(settings, blob, { onStatus: (m) => setAnalysis((a) => ({ ...a, message: m })) });
+        // On ne remplace que les champs vides ou par défaut : une saisie manuelle n'est jamais écrasée
+        const current = stateRef.current.dressing.vetements.find((x) => x.id === g.id) || g;
+        // Les champs saisis à la main (liste champs_saisis, enregistrée à l'ajout) ne sont jamais écrasés
+        const locked = new Set(current.champs_saisis || []);
+        const merged = Object.fromEntries(Object.entries(patch).filter(([k]) => !locked.has(k)));
+        await dispatch({ collection: 'dressing', type: 'garment.update', payload: { id: g.id, patch: { ...merged, a_analyser: false, champs_saisis: undefined } } });
+        done++;
+        setAnalysis((a) => ({ ...a, done, message: '' }));
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+      if (!silent || done) notify(`${done} fiche(s) complétée(s) par l'IA.`);
+    } catch (e) {
+      if (!silent) notify(`${e.message} Les fiches restantes seront analysées plus tard.`, 'error');
+    } finally {
+      analysisRun.current = false;
+      setAnalysis({ running: false, done: 0, total: 0, message: '' });
+    }
+  }, [settings, getImageUrl, dispatch, notify]);
+
+  // Relance automatique, une fois par session, quelques secondes après le chargement
+  const autoAnalysisDone = useRef(false);
+  useEffect(() => {
+    if (state.status !== 'ready' || autoAnalysisDone.current || !isAIReady(settings) || !settings.gemini.autoAnalyze) return undefined;
+    autoAnalysisDone.current = true;
+    const t = setTimeout(() => analyzePending({ silent: true }), 6000);
+    return () => clearTimeout(t);
+  }, [state.status, settings, analyzePending]);
+
   const updateSettings = useCallback((next) => {
     saveSettings(next);
     setSettings(next);
@@ -187,24 +270,23 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     outfits: state.tenues.tenues,
     entries: state.journal.entrees,
     garmentsById: Object.fromEntries(state.dressing.vetements.map((g) => [g.id, g])),
-    pending, toasts, settings, adapter,
-    reload, flush, notify, getImageUrl, updateSettings, dispatch,
+    pending, toasts, settings, adapter, analysis, imgVersion,
+    reload, flush, notify, getImageUrl, updateSettings, dispatch, analyzePending,
     ...actions,
-  }), [state, pending, toasts, settings, adapter, reload, flush, notify, getImageUrl, updateSettings, dispatch, actions]);
+  }), [state, pending, toasts, settings, adapter, analysis, imgVersion, reload, flush, notify, getImageUrl, updateSettings, dispatch, analyzePending, actions]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 /** URL d'objet d'une image du dépôt (chargée à la demande, mise en cache IndexedDB par l'adaptateur). */
 export function useImageUrl(path) {
-  const { getImageUrl } = useDressing();
+  const { getImageUrl, imgVersion } = useDressing();
   const [url, setUrl] = useState(null);
   useEffect(() => {
     let alive = true;
-    setUrl(null);
     getImageUrl(path).then((u) => alive && setUrl(u)).catch(() => alive && setUrl(null));
     return () => { alive = false; };
-  }, [path, getImageUrl]);
+  }, [path, getImageUrl, imgVersion]);
   return url;
 }
 

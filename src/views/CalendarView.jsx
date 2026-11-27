@@ -50,13 +50,13 @@ export function CalendarView({ navigate }) {
         <div className="border-b border-line md:border-b-0 md:border-r">
           {todayEntry?.vetements?.length
             ? <OutfitCollage garments={todayEntry.vetements.map((id) => garmentsById[id]).filter(Boolean)} />
-            : <div className="flex aspect-[4/3] items-center justify-center bg-bg text-sm text-faint">Aucune tenue notée</div>}
+            : <div className="flex aspect-[4/3] items-center justify-center bg-bg text-[13px] text-faint">Aucune tenue notée</div>}
         </div>
         <div className="flex flex-col justify-between gap-6 p-6">
           <div>
             <div className="dr-label mb-2">Tenue du jour · {formatDateLong(today)}</div>
-            <p className="dr-title text-3xl">{todayEntry ? (todayEntry.statut === 'porte' ? 'Portée aujourd’hui' : 'Planifiée') : 'Rien de noté pour l’instant'}</p>
-            {todayEntry?.note && <p className="mt-2 text-sm text-muted">{todayEntry.note}</p>}
+            <p className="dr-title text-[22px]">{todayEntry ? (todayEntry.statut === 'porte' ? 'Portée aujourd’hui' : 'Planifiée') : 'Rien de noté pour l’instant'}</p>
+            {todayEntry?.note && <p className="mt-2 text-[13px] text-muted">{todayEntry.note}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setOpenDate(today)}>{todayEntry ? 'Modifier' : 'Noter ma tenue'}</Button>
@@ -69,13 +69,13 @@ export function CalendarView({ navigate }) {
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-1">
           <IconButton label="Mois précédent" onClick={() => shift(-1)}><IconChevronLeft /></IconButton>
-          <h3 className="dr-title w-52 text-center text-3xl capitalize">{formatMonth(new Date(cursor.y, cursor.m, 1))}</h3>
+          <h3 className="dr-title w-52 text-center text-[20px] capitalize">{formatMonth(new Date(cursor.y, cursor.m, 1))}</h3>
           <IconButton label="Mois suivant" onClick={() => shift(1)}><IconChevronRight /></IconButton>
         </div>
-        <p className="hidden text-xs text-muted sm:block">{monthEntries.length} jour(s) notés · {distinct} pièce(s) distinctes</p>
+        <p className="hidden text-[12px] text-muted sm:block">{monthEntries.length} jour(s) notés · {distinct} pièce(s) distinctes</p>
       </div>
 
-      <div className="grid grid-cols-7 border-l border-t border-line bg-surface">
+      <div className="grid grid-cols-7 overflow-hidden rounded-dr-lg border border-line bg-surface shadow-[var(--dr-shadow-1)] [&>*:nth-child(7n)]:border-r-0">
         {WEEKDAYS.map((d) => <div key={d} className="dr-label border-b border-r border-line py-2 text-center">{d}</div>)}
         {cells.map((iso, i) => {
           if (!iso) return <div key={`x${i}`} className="aspect-square border-b border-r border-line bg-bg sm:aspect-[4/5]" />;
@@ -83,9 +83,9 @@ export function CalendarView({ navigate }) {
           const thumbs = (e?.vetements || []).map((id) => garmentsById[id]).filter(Boolean).slice(0, 4);
           return (
             <button key={iso} type="button" onClick={() => setOpenDate(iso)}
-              className={cx('relative flex aspect-square flex-col border-b border-r border-line p-1 text-left transition-colors hover:bg-bg sm:aspect-[4/5] sm:p-2', iso === today && 'outline outline-1 -outline-offset-2 outline-ink')}>
-              <span className="flex items-center gap-1 text-[0.7rem] sm:text-xs">
-                {Number(iso.slice(8))}
+              className="relative flex aspect-square flex-col border-b border-r border-line p-1 text-left transition-colors hover:bg-surface-2 sm:aspect-[4/5] sm:p-2">
+              <span className="flex items-center gap-1 text-[11px] sm:text-[12px]">
+                <span className={cx('flex h-5 min-w-5 items-center justify-center rounded-full px-1 tabular-nums', iso === today ? 'bg-ink font-semibold text-surface' : 'text-muted')}>{Number(iso.slice(8))}</span>
                 {e && <span className={cx('h-1.5 w-1.5 rounded-full', e.statut === 'porte' ? 'bg-ink' : 'border border-ink')} />}
               </span>
               {thumbs.length > 0 && (
@@ -97,7 +97,7 @@ export function CalendarView({ navigate }) {
           );
         })}
       </div>
-      <p className="mt-3 flex gap-4 text-xs text-muted">
+      <p className="mt-3 flex gap-4 text-[12px] text-muted">
         <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-ink" /> Portée</span>
         <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full border border-ink" /> Planifiée</span>
       </p>
@@ -129,7 +129,7 @@ function DaySheet({ date, entry, forecast, onClose }) {
         <Button onClick={save} disabled={!draft.vetements.length}>Enregistrer</Button>
       </>}>
       {forecast && (
-        <p className="mb-5 text-sm text-muted">Prévision : {weatherLabel(forecast.code)}, {Math.round(forecast.tmin)}° / {Math.round(forecast.tmax)}°, pluie {forecast.pluie_proba ?? '—'} %.</p>
+        <p className="mb-5 text-[13px] text-muted">Prévision : {weatherLabel(forecast.code)}, {Math.round(forecast.tmin)}° / {Math.round(forecast.tmax)}°, pluie {forecast.pluie_proba ?? '—'} %.</p>
       )}
       <div className="mb-6 flex gap-2">
         <Chip active={draft.statut === 'porte'} onClick={() => setDraft({ ...draft, statut: 'porte' })} disabled={date > today}>Portée</Chip>
@@ -144,7 +144,7 @@ function DaySheet({ date, entry, forecast, onClose }) {
               <button key={o.id} type="button" onClick={() => setDraft({ ...draft, tenue_id: o.id, vetements: o.vetements })}
                 className={cx('w-28 shrink-0 text-left', draft.tenue_id === o.id ? 'opacity-100' : 'opacity-70 hover:opacity-100')}>
                 <OutfitCollage garments={o.vetements.map((id) => garmentsById[id]).filter(Boolean)} className={cx('border', draft.tenue_id === o.id ? 'border-ink' : 'border-line')} />
-                <span className="mt-1 block truncate text-xs">{o.nom}</span>
+                <span className="mt-1 block truncate text-[12px]">{o.nom}</span>
               </button>
             ))}
           </div>
@@ -160,7 +160,7 @@ function DaySheet({ date, entry, forecast, onClose }) {
           <OutfitCollage garments={items} className="mb-4 max-w-sm border border-line" />
           <RuleBadges evaluation={evaluateOutfit(items, { meteo, date })} />
         </>
-      ) : <p className="text-sm text-faint">Sélectionne une tenue enregistrée ou des pièces.</p>}
+      ) : <p className="text-[13px] text-faint">Sélectionne une tenue enregistrée ou des pièces.</p>}
 
       <Field label="Note" className="mt-6"><input className="dr-input" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Occasion, ressenti, remarque…" /></Field>
 

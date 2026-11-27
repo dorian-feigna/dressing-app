@@ -99,7 +99,7 @@ export function StudioView({ params, navigate }) {
                 <GarmentImage garment={g} className="h-full w-full" />
               </button>
             ))}
-            {!palette.length && <p className="py-6 text-xs text-faint">Aucune pièce dans cette catégorie.</p>}
+            {!palette.length && <p className="py-6 text-[12px] text-faint">Aucune pièce dans cette catégorie.</p>}
           </div>
         </aside>
 
@@ -112,7 +112,7 @@ export function StudioView({ params, navigate }) {
               <IconButton label="Descendre le calque" onClick={() => reorder(-1)} disabled={!sel}><IconDown size={18} /></IconButton>
               <IconButton label="Retirer la pièce" onClick={() => { setLayers(layers.filter((l) => l.vet_id !== selected)); setSelected(null); }} disabled={!sel}><IconTrash size={18} /></IconButton>
               {sel && (
-                <label className="ml-2 flex items-center gap-2 text-xs text-muted">
+                <label className="ml-2 flex items-center gap-2 text-[12px] text-muted">
                   Rotation
                   <input type="range" min="-180" max="180" value={sel.rot || 0} className="w-28 accent-[var(--dr-color-ink)]"
                     onChange={(e) => setLayers(layers.map((l) => (l.vet_id === selected ? { ...l, rot: Number(e.target.value) } : l)))} />
@@ -122,7 +122,7 @@ export function StudioView({ params, navigate }) {
               <IconButton label="Disposition automatique" onClick={() => setLayers(autoLayout(items))} disabled={!layers.length}><IconLayers size={18} /></IconButton>
               <IconButton label="Exporter en PNG" onClick={exportPng} disabled={!layers.length}><IconDownload size={18} /></IconButton>
             </div>
-            <p className="mt-1 text-xs text-faint">Glisser pour déplacer · pincer ou poignée ronde pour redimensionner · poignée haute pour pivoter.</p>
+            <p className="mt-1 text-[12px] text-faint">Glisser pour déplacer · pincer ou poignée ronde pour redimensionner · poignée haute pour pivoter.</p>
           </div>
         </div>
 
@@ -131,7 +131,7 @@ export function StudioView({ params, navigate }) {
           <Field label="Nom de la tenue"><input className="dr-input" value={meta.nom} onChange={(e) => setMeta({ ...meta, nom: e.target.value })} placeholder="Bureau d'hiver" /></Field>
           <Field label="Occasion"><Select value={meta.occasion} onChange={(v) => setMeta({ ...meta, occasion: v })} options={OCCASIONS.map((o) => o.id)} placeholder="—" /></Field>
           <Field label="Note de style"><textarea className="dr-input min-h-20" value={meta.justification} onChange={(e) => setMeta({ ...meta, justification: e.target.value })} /></Field>
-          <button type="button" onClick={() => setMeta({ ...meta, favori: !meta.favori })} className={cx('flex items-center gap-2 text-sm', meta.favori ? 'text-ink' : 'text-muted')}>
+          <button type="button" onClick={() => setMeta({ ...meta, favori: !meta.favori })} className={cx('flex items-center gap-2 text-[13px]', meta.favori ? 'text-ink' : 'text-muted')}>
             <IconHeart size={16} fill={meta.favori ? 'currentColor' : 'none'} /> {meta.favori ? 'Favorite' : 'Ajouter aux favorites'}
           </button>
           {evaluation && <div className="border-t border-line pt-4"><div className="dr-label mb-2">Contrôle des règles</div><RuleBadges evaluation={evaluation} /></div>}
@@ -149,7 +149,7 @@ export function StudioView({ params, navigate }) {
       {/* Tenues enregistrées */}
       <section className="mt-16">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <h3 className="dr-title text-3xl">Mes tenues <span className="text-muted">({outfits.length})</span></h3>
+          <h3 className="dr-title text-[22px]">Mes tenues <span className="text-muted">({outfits.length})</span></h3>
           <div className="flex flex-wrap gap-2">
             <Chip active={!filterSource} onClick={() => setFilterSource('')}>Toutes</Chip>
             {Object.entries(SOURCES).map(([k, v]) => <Chip key={k} active={filterSource === k} onClick={() => setFilterSource(k)}>{v}</Chip>)}
@@ -158,22 +158,22 @@ export function StudioView({ params, navigate }) {
         {savedList.length === 0 ? <Empty title="Aucune tenue enregistrée">Compose une planche puis enregistre-la.</Empty> : (
           <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
             {savedList.map((o) => (
-              <div key={o.id} className="group">
+              <div key={o.id} className="group relative">
                 <button type="button" onClick={() => load(o)} className="block w-full text-left">
-                  {o.canvas?.calques?.length
-                    ? <BoardCanvas layers={o.canvas.calques.filter((c) => garmentsById[c.vet_id])} garmentsById={garmentsById} editable={false} />
-                    : <OutfitCollage garments={o.vetements.map((id) => garmentsById[id]).filter(Boolean)} className="border border-line" />}
-                </button>
-                <div className="mt-2 flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-serif text-lg leading-tight">{o.favori && '♥ '}{o.nom}</div>
-                    <div className="text-[0.72rem] text-muted">{SOURCES[o.source] || o.source} · {o.occasion || '—'} · {formatDateShort(o.date_creation)}</div>
+                  <div className="dr-tilt overflow-hidden rounded-dr-lg transition-shadow group-hover:shadow-[var(--dr-shadow-2)]">
+                    {o.canvas?.calques?.length
+                      ? <BoardCanvas layers={o.canvas.calques.filter((c) => garmentsById[c.vet_id])} garmentsById={garmentsById} editable={false} />
+                      : <OutfitCollage garments={o.vetements.map((id) => garmentsById[id]).filter(Boolean)} className="overflow-hidden rounded-dr-lg border border-line" />}
                   </div>
-                  <IconButton label="Supprimer la tenue" className="opacity-60 hover:opacity-100"
-                    onClick={async () => { if (window.confirm(`Supprimer « ${o.nom} » ?`)) { await deleteOutfit(o.id); if (meta.id === o.id) setMeta(blank()); } }}>
-                    <IconTrash size={16} />
-                  </IconButton>
-                </div>
+                  <div className="mt-2.5 pr-9">
+                    <div className="truncate text-[14px] font-medium leading-tight">{o.favori && '♥ '}{o.nom}</div>
+                    <div className="truncate text-[12px] text-muted">{SOURCES[o.source] || o.source} · {o.occasion || '—'} · {formatDateShort(o.date_creation)}</div>
+                  </div>
+                </button>
+                <IconButton label="Supprimer la tenue" className="absolute bottom-0 right-0 opacity-60 hover:opacity-100"
+                  onClick={async () => { if (window.confirm(`Supprimer « ${o.nom} » ?`)) { await deleteOutfit(o.id); if (meta.id === o.id) setMeta(blank()); } }}>
+                  <IconTrash size={16} />
+                </IconButton>
               </div>
             ))}
           </div>

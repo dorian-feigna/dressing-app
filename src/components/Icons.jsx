@@ -35,3 +35,8 @@ export const IconShare = I(<><path d="M12 15V4M8 8l4-4 4 4" /><path d="M5 12v8h1
 export const IconHeart = I(<><path d="M12 19.5s-7.5-4.4-7.5-10a4.2 4.2 0 0 1 7.5-2.6 4.2 4.2 0 0 1 7.5 2.6c0 5.6-7.5 10-7.5 10z" /></>);
 export const IconMore = I(<><circle cx="6" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="18" cy="12" r="1" /></>);
 export const IconExternal = I(<><path d="M14 5h5v5M19 5l-8 8" /><path d="M17 14v5H5V7h5" /></>);
+export const IconBrush = I(<><path d="M14.5 4.5l5 5-8.2 8.2a2.5 2.5 0 0 1-1.8.7H7.5" /><path d="M11.5 7.5l5 5" /><path d="M7.5 18.4c-1.6 0-3-1.1-3-2.8 0-1.4 1.2-2.6 2.6-2.6h.4" /></>);
+export const IconUndo = I(<><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>);
+export const IconRedo = I(<><path d="M15 14l5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></>);
+export const IconZoomFit = I(<><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></>);
+export const IconCube = I(<><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></>);

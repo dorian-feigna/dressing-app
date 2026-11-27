@@ -6,18 +6,19 @@ import { useDressing } from '../data/DressingStore.jsx';
 import { newGarment, sanitizeGarment } from '../data/schema.js';
 import { nameFromHex, undertoneFromHex } from '../lib/color.js';
 import { todayISO } from '../lib/format.js';
-import { processGarmentPhoto } from '../services/backgroundRemoval.js';
-import { analyzeGarment } from '../services/gemini.js';
+import { encodeMask, encodeSource, processGarmentPhoto } from '../services/backgroundRemoval.js';
+import { analyzeGarment } from '../services/ai.js';
 import { claudeDesktopAnalyzePrompt } from '../services/prompts.js';
-import { isGeminiReady } from '../services/settings.js';
+import { isAIReady } from '../services/settings.js';
 import { GarmentForm } from '../components/GarmentForm.jsx';
+import { RetouchEditor } from '../components/RetouchEditor.jsx';
 import { Button, SectionTitle, Spinner, Toggle, portal } from '../components/ui.jsx';
-import { IconCamera, IconClose, IconImage, IconRotate, IconSparkle } from '../components/Icons.jsx';
+import { IconBrush, IconCamera, IconClose, IconImage, IconRotate, IconSparkle } from '../components/Icons.jsx';
 
 const STEP_LABEL = {
-  modele: 'Téléchargement du modèle de détourage (une seule fois)…',
-  detourage: 'Détourage en cours…',
-  finition: 'Rognage, exposition et redimensionnement…',
+  modele: 'Téléchargement du modèle de détourage',
+  detourage: 'Détourage en cours',
+  finition: 'Rognage, exposition et redimensionnement',
 };
 
 export function AddGarmentView({ navigate }) {
@@ -25,78 +26,115 @@ export function AddGarmentView({ navigate }) {
   const [step, setStep] = useState('source');
   const [removeBg, setRemoveBg] = useState(true);
   const [progress, setProgress] = useState({ step: 'detourage', ratio: 0 });
-  const [result, setResult] = useState(null); // { blob, url, hex, ext }
+  const [result, setResult] = useState(null); // { blob, url, hex, ext, width, height, source, mask }
   const [draft, setDraft] = useState(null);
-  const [analyzing, setAnalyzing] = useState(false);
+  const [touched, setTouched] = useState(() => new Set()); // champs modifiés à la main (protégés de l'IA)
+  const [ai, setAi] = useState({ running: false, message: '', failed: false });
   const [deferToClaude, setDeferToClaude] = useState(false);
+  const [retouching, setRetouching] = useState(false);
   const nativeInput = useRef(null);
   const galleryInput = useRef(null);
 
   useEffect(() => () => result?.url && URL.revokeObjectURL(result.url), [result]);
+
+  function setResultFrom(out) {
+    setResult((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return { ...out, url: URL.createObjectURL(out.blob) };
+    });
+  }
 
   async function handleFile(file) {
     if (!file) return;
     setStep('processing');
     setProgress({ step: removeBg ? 'detourage' : 'finition', ratio: 0 });
     try {
+      const img = settings.images;
       const out = await processGarmentPhoto(file, {
-        removeBg, model: settings.images.model, maxSize: settings.images.maxSize,
-        format: settings.images.format, quality: settings.images.quality, exposure: settings.images.exposure,
+        removeBg, model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure,
         onProgress: setProgress,
       });
-      const url = URL.createObjectURL(out.blob);
-      setResult({ ...out, url });
-      const base = newGarment('vet_tmp', out.ext);
-      const initial = { ...base, code_hex: out.hex, couleur_principale: nameFromHex(out.hex), sous_ton: undertoneFromHex(out.hex), date_ajout: todayISO() };
+      setResultFrom(out);
+      const initial = { ...newGarment('vet_tmp', out.ext), code_hex: out.hex, couleur_principale: nameFromHex(out.hex), sous_ton: undertoneFromHex(out.hex), date_ajout: todayISO() };
       setDraft(initial);
+      setTouched(new Set());
       setStep('form');
-      if (isGeminiReady(settings) && settings.gemini.autoAnalyze) runAnalysis(out.blob, initial);
+      if (isAIReady(settings) && settings.gemini.autoAnalyze) runAnalysis(out.blob);
     } catch (e) {
       notify(`Traitement impossible : ${e.message}`, 'error');
       setStep('source');
     }
   }
 
-  async function runAnalysis(blob, base) {
-    setAnalyzing(true);
+  async function runAnalysis(blob) {
+    setAi({ running: true, message: '', failed: false });
     try {
-      const patch = await analyzeGarment({ apiKey: settings.gemini.apiKey, model: settings.gemini.model, blob });
-      setDraft((d) => ({ ...(d || base), ...patch }));
+      const { patch, model } = await analyzeGarment(settings, blob, { onStatus: (m) => setAi((a) => ({ ...a, message: m })) });
+      // Les champs déjà modifiés à la main sont conservés
+      setDraft((d) => ({ ...d, ...Object.fromEntries(Object.entries(patch).filter(([k]) => !touchedRef.current.has(k))) }));
+      setAi({ running: false, message: `Fiche remplie par ${model}.`, failed: false });
     } catch (e) {
-      notify(e.message, 'error');
-    } finally {
-      setAnalyzing(false);
+      setAi({ running: false, message: e.message, failed: true });
     }
+  }
+
+  const touchedRef = useRef(touched);
+  touchedRef.current = touched;
+  function onFormChange(next) {
+    const changed = Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(draft[k]));
+    setTouched((t) => new Set([...t, ...changed]));
+    setDraft(next);
   }
 
   async function save(again) {
     const id = nextGarmentId();
     const item = sanitizeGarment({ ...draft, id, image_path: `./images/${id}.${result.ext}` });
-    if (deferToClaude) item.a_analyser = true;
-    await addGarment(item, result.blob);
-    notify(`${item.nom || id} ajoutée au dressing.`);
-    setResult(null); setDraft(null); setDeferToClaude(false);
+    // IA indisponible ou report volontaire : la fiche sera complétée automatiquement plus tard
+    if (deferToClaude || ai.failed || ai.running) {
+      item.a_analyser = true;
+      if (touched.size) item.champs_saisis = [...touched];
+    }
+    const extras = settings.images.keepOriginals
+      ? { sourceBlob: await encodeSource(result.source), maskBlob: await encodeMask(result.mask, result.source.width, result.source.height) }
+      : {};
+    await addGarment(item, result.blob, extras);
+    notify(item.a_analyser ? `${item.nom || id} ajoutée : l'analyse IA sera relancée automatiquement.` : `${item.nom || id} ajoutée au dressing.`);
+    setResult(null); setDraft(null); setDeferToClaude(false); setAi({ running: false, message: '', failed: false });
     if (again) setStep('source'); else navigate('dressing');
   }
 
+  if (retouching && result) {
+    return (
+      <RetouchEditor
+        source={result.source} mask={result.mask}
+        onCancel={() => setRetouching(false)}
+        onApply={async (out) => {
+          // Le masque retouché devient la référence (enregistrement et éventuelle nouvelle retouche)
+          setResultFrom({ ...out, source: result.source, mask: out.mask });
+          setRetouching(false);
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-4xl">
       <SectionTitle kicker="Nouvelle pièce" title="Ajouter au dressing" />
 
       {step === 'source' && (
-        <div className="dr-fade space-y-6">
+        <div className="dr-fade space-y-5">
           <div className="grid gap-3 sm:grid-cols-3">
-            <SourceButton icon={<IconCamera size={28} />} title="Scanner" text="Viseur avec repère de cadrage" onClick={() => setStep('camera')} />
-            <SourceButton icon={<IconCamera size={28} />} title="Appareil photo" text="Application photo du téléphone" onClick={() => nativeInput.current.click()} />
-            <SourceButton icon={<IconImage size={28} />} title="Galerie" text="Importer une photo existante" onClick={() => galleryInput.current.click()} />
+            <SourceButton icon={<IconCamera size={22} />} title="Scanner" text="Viseur avec repère de cadrage" onClick={() => setStep('camera')} primary />
+            <SourceButton icon={<IconCamera size={22} />} title="Appareil photo" text="Application photo du téléphone" onClick={() => nativeInput.current.click()} />
+            <SourceButton icon={<IconImage size={22} />} title="Galerie" text="Importer une photo existante" onClick={() => galleryInput.current.click()} />
           </div>
           <input ref={nativeInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleFile(e.target.files[0]); e.target.value = ''; }} />
           <input ref={galleryInput} type="file" accept="image/*" className="hidden" onChange={(e) => { handleFile(e.target.files[0]); e.target.value = ''; }} />
           <div className="dr-card px-5 py-3"><Toggle checked={removeBg} onChange={setRemoveBg} label="Détourage automatique (traitement local, gratuit)" /></div>
-          <ul className="space-y-1.5 text-sm text-muted">
-            <li>— Pose la pièce à plat sur un fond uni et contrasté, à la lumière du jour.</li>
-            <li>— Cadre la pièce entière, sans la toucher aux bords.</li>
-            <li>— Le premier détourage télécharge le modèle (quelques dizaines de Mo), ensuite tout est en cache.</li>
+          <ul className="space-y-1.5 text-[13px] text-muted">
+            <li>Pose la pièce à plat sur un fond uni et contrasté, à la lumière du jour.</li>
+            <li>Cadre la pièce entière, sans la toucher aux bords.</li>
+            <li>Le premier détourage télécharge le modèle (quelques dizaines de Mo), ensuite tout est en cache.</li>
           </ul>
         </div>
       )}
@@ -104,11 +142,11 @@ export function AddGarmentView({ navigate }) {
       {step === 'camera' && <CameraCapture onCancel={() => setStep('source')} onCapture={handleFile} />}
 
       {step === 'processing' && (
-        <div className="dr-card dr-fade flex flex-col items-center px-6 py-16 text-center">
+        <div className="dr-card dr-fade flex flex-col items-center px-6 py-20 text-center">
           <Spinner className="mb-5 h-6 w-6" />
-          <p className="dr-title mb-2 text-2xl">{STEP_LABEL[progress.step] || 'Traitement…'}</p>
+          <p className="dr-title mb-3 text-[17px]">{STEP_LABEL[progress.step] || 'Traitement'}…</p>
           {progress.ratio > 0 && progress.ratio < 1 && (
-            <div className="mt-3 h-px w-48 bg-line"><div className="h-px bg-ink transition-all" style={{ width: `${Math.round(progress.ratio * 100)}%` }} /></div>
+            <div className="h-1 w-56 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${Math.round(progress.ratio * 100)}%` }} /></div>
           )}
         </div>
       )}
@@ -116,22 +154,23 @@ export function AddGarmentView({ navigate }) {
       {step === 'form' && draft && result && (
         <div className="dr-fade grid gap-8 md:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
           <div>
-            <div className="dr-checker flex aspect-[4/5] items-center justify-center border border-line p-[8%]">
-              <img src={result.url} alt="Aperçu détouré" className="max-h-full max-w-full object-contain" />
+            <div className="dr-checker relative flex aspect-[4/5] items-center justify-center overflow-hidden rounded-dr-lg border border-line p-[9%]">
+              <img src={result.url} alt="Aperçu détouré" className="dr-garment max-h-full max-w-full object-contain" />
             </div>
-            <p className="mt-2 text-xs text-faint">{result.width} × {result.height} px · {result.ext.toUpperCase()} · {Math.round(result.blob.size / 1024)} Ko</p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {isGeminiReady(settings) && (
-                <Button variant="secondary" size="sm" disabled={analyzing} onClick={() => runAnalysis(result.blob, draft)}>
-                  {analyzing ? <Spinner /> : <IconSparkle size={15} />} {analyzing ? 'Analyse…' : 'Analyser avec Gemini'}
+            <p className="mt-2 text-[12px] text-faint">{result.width} × {result.height} px · {result.ext.toUpperCase()} · {Math.round(result.blob.size / 1024)} Ko</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setRetouching(true)}><IconBrush size={15} /> Retoucher le détourage</Button>
+              {isAIReady(settings) && (
+                <Button variant="secondary" size="sm" disabled={ai.running} onClick={() => runAnalysis(result.blob)}>
+                  {ai.running ? <Spinner /> : <IconSparkle size={15} />} {ai.running ? 'Analyse…' : 'Analyser'}
                 </Button>
               )}
               <Button variant="ghost" size="sm" onClick={() => { setStep('source'); setResult(null); }}><IconRotate size={15} /> Reprendre</Button>
             </div>
             <div className="mt-5 border-t border-line pt-4">
-              <Toggle checked={deferToClaude} onChange={setDeferToClaude} label="Laisser Claude Desktop compléter la fiche" />
+              <Toggle checked={deferToClaude} onChange={setDeferToClaude} label="Compléter la fiche plus tard (IA ou Claude Desktop)" />
               {deferToClaude && (
-                <button type="button" className="mt-2 text-left text-xs text-muted underline underline-offset-4"
+                <button type="button" className="mt-2 text-left text-[12px] text-muted underline underline-offset-4"
                   onClick={() => navigator.clipboard.writeText(claudeDesktopAnalyzePrompt()).then(() => notify('Prompt Claude Desktop copié.'))}>
                   Copier le prompt à coller dans Claude Desktop
                 </button>
@@ -139,8 +178,16 @@ export function AddGarmentView({ navigate }) {
             </div>
           </div>
           <div>
-            {analyzing && <p className="mb-4 flex items-center gap-2 text-sm text-muted"><Spinner /> Gemini remplit la fiche technique…</p>}
-            <GarmentForm value={draft} onChange={setDraft} />
+            {(ai.running || ai.message) && (
+              <div className={`mb-5 flex items-start gap-2 rounded-dr-lg px-3.5 py-2.5 text-[13px] ${ai.failed ? 'bg-warn-soft text-warn' : 'bg-accent-soft text-accent'}`}>
+                {ai.running ? <Spinner className="mt-0.5 shrink-0" /> : <IconSparkle size={15} className="mt-0.5 shrink-0" />}
+                <span>
+                  {ai.running ? (ai.message || 'L’IA remplit la fiche technique…') : ai.message}
+                  {ai.failed && ' Tu peux enregistrer : la fiche sera analysée automatiquement dès que l’IA répondra.'}
+                </span>
+              </div>
+            )}
+            <GarmentForm value={draft} onChange={onFormChange} />
             <div className="mt-8 flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => save(true)}>Enregistrer et continuer</Button>
               <Button onClick={() => save(false)}>Enregistrer</Button>
@@ -152,13 +199,14 @@ export function AddGarmentView({ navigate }) {
   );
 }
 
-function SourceButton({ icon, title, text, onClick }) {
+function SourceButton({ icon, title, text, onClick, primary }) {
   return (
-    <button type="button" onClick={onClick} className="dr-card flex flex-col items-start gap-6 p-5 text-left transition-colors hover:border-ink">
-      <span className="text-muted">{icon}</span>
+    <button type="button" onClick={onClick}
+      className={`dr-press group flex flex-col items-start gap-8 rounded-dr-lg border p-5 text-left transition-all hover:shadow-[var(--dr-shadow-2)] ${primary ? 'border-ink bg-ink text-surface' : 'border-line bg-surface'}`}>
+      <span className={`flex h-10 w-10 items-center justify-center rounded-full ${primary ? 'bg-[rgba(255,255,255,0.12)]' : 'bg-surface-2 text-muted'}`}>{icon}</span>
       <span>
-        <span className="dr-title block text-2xl">{title}</span>
-        <span className="text-xs text-muted">{text}</span>
+        <span className="block text-[15px] font-semibold">{title}</span>
+        <span className={`text-[12px] ${primary ? 'text-[rgba(255,255,255,0.65)]' : 'text-muted'}`}>{text}</span>
       </span>
     </button>
   );
@@ -212,7 +260,7 @@ function CameraCapture({ onCapture, onCancel }) {
             <span className="absolute inset-x-0 -bottom-8 text-center text-[0.7rem] uppercase tracking-[0.14em] text-white/80">La pièce entière dans le cadre</span>
           </div>
         </div>
-        {error && <div className="absolute inset-x-6 top-6 rounded-dr bg-white px-4 py-3 text-sm text-bad">{error}</div>}
+        {error && <div className="absolute inset-x-6 top-6 rounded-dr bg-white px-4 py-3 text-[13px] text-bad">{error}</div>}
       </div>
       <div className="flex items-center justify-between px-8 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-5">
         <button type="button" onClick={onCancel} className="flex h-12 w-12 items-center justify-center text-white" aria-label="Annuler"><IconClose size={26} /></button>

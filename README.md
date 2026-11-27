@@ -1,6 +1,6 @@
 # dressing-app — PWA du module Dressing
 
-React 19 · Vite · Tailwind CSS v4 · aucune API payante. Guide complet : `../README.md`.
+React 19 · Vite · Tailwind CSS v4 · Three.js · aucune API payante. Guide complet : `../README.md`.
 
 ```
 dressing-app/
@@ -27,13 +27,15 @@ dressing-app/
    ├─ services/
    │  ├─ stylingRules.js                # règles R0–R6 exécutables
    │  ├─ outfitEngine.js                # générateur local de tenues
-   │  ├─ gemini.js · prompts.js         # IA (Gemini) et tous les prompts
+   │  ├─ ai.js                          # orchestrateur IA : nouvelles tentatives, modèles de secours, fournisseur secondaire
+   │  ├─ gemini.js · openaiCompat.js    # clients Gemini et OpenAI-compatibles (OpenRouter, Groq)
+   │  ├─ prompts.js                     # tous les prompts
    │  ├─ weather.js                     # Open-Meteo + géocodage
-   │  ├─ backgroundRemoval.js           # détourage local + finition
+   │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition)
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
    ├─ lib/ color.js · format.js · image.js
-   ├─ components/                       # UI, canevas flat-lay, sélecteurs, météo
+   ├─ components/                       # UI, canevas flat-lay, Mannequin3D (Three.js), RetouchEditor, sélecteurs, météo
    └─ views/                            # Dressing, Ajouter, Styliste, Studio, Calendrier, Statistiques, Essayage, Réglages
 ```
 

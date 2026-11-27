@@ -22,12 +22,12 @@ export function CityPicker({ open, onClose, onPick }) {
     <Sheet open={open} onClose={onClose} title="Ville pour la météo">
       <input autoFocus className="dr-input mb-4" placeholder="Paris, Lyon, Madrid…" value={q} onChange={(e) => setQ(e.target.value)} />
       {loading && <Spinner />}
-      {error && <p className="text-sm text-bad">{error}</p>}
+      {error && <p className="text-[13px] text-bad">{error}</p>}
       <ul className="divide-y divide-line">
         {results.map((r) => (
           <li key={`${r.lat},${r.lon}`}>
             <button type="button" className="flex w-full items-baseline justify-between gap-3 py-3 text-left hover:text-accent" onClick={() => { onPick(r); onClose(); }}>
-              <span>{r.nom}</span><span className="text-xs text-muted">{r.region}</span>
+              <span>{r.nom}</span><span className="text-[12px] text-muted">{r.region}</span>
             </button>
           </li>
         ))}

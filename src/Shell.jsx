@@ -34,7 +34,7 @@ const viewFromHash = (fallback) => {
 };
 
 export function Shell({ initialView = 'dressing', hashRouting = true }) {
-  const { status, error, toasts, pending, offline, reload, flush, adapter } = useDressing();
+  const { status, error, toasts, pending, offline, reload, flush, adapter, analysis } = useDressing();
   const [view, setView] = useState(() => (hashRouting ? viewFromHash(initialView) : initialView));
   const [params, setParams] = useState(null);
 
@@ -56,20 +56,29 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
 
   return (
     <div className="dr-root min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-line bg-[color-mix(in_srgb,var(--dr-color-bg)_92%,transparent)] backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-6 px-[var(--dr-space-page)]">
-          <button type="button" onClick={() => navigate('dressing')} className="flex items-baseline gap-2">
-            <span className="dr-title whitespace-nowrap text-[1.7rem] italic">Garde-robe</span>
+      <header className="dr-glass sticky top-0 z-40 border-b border-[rgba(14,14,16,0.06)]">
+        <div className="mx-auto flex h-14 max-w-[1320px] items-center gap-6 px-[var(--dr-space-page)]">
+          <button type="button" onClick={() => navigate('dressing')} className="flex items-center gap-2" aria-label="Accueil">
+            <span className="flex h-7 w-7 items-center justify-center rounded-[8px] bg-ink text-surface"><IconHanger size={16} /></span>
+            <span className="whitespace-nowrap text-[15px] font-semibold tracking-[-0.02em]">Garde-robe</span>
           </button>
-          <nav className="hidden flex-1 items-center gap-6 lg:flex">
-            {DESKTOP_NAV.map((v) => (
-              <button key={v} type="button" onClick={() => navigate(v)}
-                className={cx('dr-label py-1 transition-colors hover:text-ink', view === v ? 'border-b border-ink text-ink' : 'border-b border-transparent')}>
-                {VIEWS[v].label}
-              </button>
-            ))}
+          <nav className="hidden flex-1 justify-center lg:flex">
+            <div className="flex items-center gap-0.5 rounded-full border border-line bg-surface-2 p-0.5">
+              {DESKTOP_NAV.map((v) => (
+                <button key={v} type="button" onClick={() => navigate(v)}
+                  className={cx('dr-press h-8 rounded-full px-3.5 text-[13px] font-medium transition-all',
+                    view === v ? 'bg-surface text-ink shadow-[var(--dr-shadow-2)]' : 'text-muted hover:text-ink')}>
+                  {VIEWS[v].label}
+                </button>
+              ))}
+            </div>
           </nav>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-0.5">
+            {analysis.running && (
+              <span className="mr-1 hidden items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-[12px] font-medium text-accent sm:flex" title={analysis.message}>
+                <Spinner className="h-3 w-3" /> Analyse IA {analysis.done}/{analysis.total}
+              </span>
+            )}
             <SyncBadge pending={pending} offline={offline} label={adapter.label}
               onClick={async () => { if (pending) await flush(); await reload(); }} />
             {MOBILE_TOP.map((v) => {
@@ -86,12 +95,12 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
         </div>
       </header>
 
-      <main className="dr-safe-bottom mx-auto max-w-[1400px] px-[var(--dr-space-page)] pt-8 lg:pb-16">
+      <main className="dr-safe-bottom mx-auto max-w-[1320px] px-[var(--dr-space-page)] pt-8 lg:pb-20 lg:pt-10">
         {status === 'loading' && <div className="flex justify-center py-32"><Spinner className="h-6 w-6" /></div>}
         {status === 'error' && (
           <div className="dr-card mx-auto max-w-lg px-6 py-10 text-center">
-            <p className="dr-title mb-2 text-2xl">Chargement impossible</p>
-            <p className="mb-6 text-sm text-muted">{error}</p>
+            <p className="dr-title mb-2 text-[18px]">Chargement impossible</p>
+            <p className="mb-6 text-[13px] text-muted">{error}</p>
             <div className="flex justify-center gap-2">
               <Button variant="secondary" onClick={reload}>Réessayer</Button>
               <Button onClick={() => navigate('reglages')}>Réglages</Button>
@@ -102,22 +111,22 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
         {status === 'ready' && <div key={view} className="dr-fade"><Comp navigate={navigate} params={params} /></div>}
       </main>
 
-      {/* Barre d'onglets mobile */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
-        <div className="mx-auto grid h-[var(--dr-nav-height)] max-w-md grid-cols-5">
+      {/* Barre d'onglets mobile flottante */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)] lg:hidden">
+        <div className="dr-glass mx-auto grid h-[var(--dr-nav-height)] max-w-md grid-cols-5 rounded-dr-xl border border-[rgba(14,14,16,0.06)] shadow-[var(--dr-shadow-3)]">
           {MOBILE_NAV.map((v) => {
             const Icon = VIEWS[v].icon;
             if (v === 'ajouter') {
               return (
-                <button key={v} type="button" onClick={() => navigate(v)} aria-label="Ajouter une pièce" className="flex items-center justify-center">
-                  <span className={cx('flex h-11 w-11 items-center justify-center rounded-full', view === v ? 'bg-accent text-surface' : 'bg-ink text-surface')}><IconPlus size={20} /></span>
+                <button key={v} type="button" onClick={() => navigate(v)} aria-label="Ajouter une pièce" className="dr-press flex items-center justify-center">
+                  <span className={cx('flex h-11 w-11 items-center justify-center rounded-full shadow-[var(--dr-shadow-2)]', view === v ? 'bg-accent text-surface' : 'bg-ink text-surface')}><IconPlus size={20} /></span>
                 </button>
               );
             }
             return (
-              <button key={v} type="button" onClick={() => navigate(v)} className={cx('flex flex-col items-center justify-center gap-1', view === v ? 'text-ink' : 'text-faint')}>
+              <button key={v} type="button" onClick={() => navigate(v)} className={cx('dr-press flex flex-col items-center justify-center gap-0.5', view === v ? 'text-ink' : 'text-faint')}>
                 <Icon size={20} />
-                <span className="text-[0.6rem] uppercase tracking-[0.12em]">{VIEWS[v].label}</span>
+                <span className="text-[10px] font-medium">{VIEWS[v].label}</span>
               </button>
             );
           })}
@@ -134,7 +143,7 @@ function SyncBadge({ pending, offline, label, onClick }) {
   return (
     <IconButton label={title} onClick={onClick} className="relative">
       {offline ? <IconCloudOff size={18} /> : <IconSync size={18} />}
-      {pending > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[0.6rem] text-surface">{pending}</span>}
+      {pending > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[10px] text-surface">{pending}</span>}
     </IconButton>
   );
 }

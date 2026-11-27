@@ -14,7 +14,7 @@ export function GarmentGrid({ garments, selected = [], onToggle, compact }) {
         const on = selected.includes(g.id);
         return (
           <button key={g.id} type="button" onClick={() => onToggle(g.id)}
-            className={cx('relative aspect-square border bg-surface p-2 transition-colors', on ? 'border-ink' : 'border-line hover:border-line-strong')}>
+            className={cx('dr-stage dr-press relative aspect-square rounded-dr-lg border p-[14%] transition-colors', on ? 'border-ink ring-1 ring-ink' : 'border-line hover:border-line-strong')}>
             <GarmentImage garment={g} className="h-full w-full" />
             {on && <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-surface"><IconCheck size={12} /></span>}
             <span className="sr-only">{g.nom}</span>
@@ -35,7 +35,7 @@ export function GarmentPicker({ open, onClose, initial = [], onConfirm, title = 
   return (
     <Sheet open={open} onClose={onClose} title={title} wide
       footer={<>
-        <span className="mr-auto self-center text-sm text-muted">{selected.length} pièce(s)</span>
+        <span className="mr-auto self-center text-[13px] text-muted">{selected.length} pièce(s)</span>
         <Button variant="secondary" onClick={onClose}>Annuler</Button>
         <Button onClick={() => { onConfirm(selected); onClose(); }}>Valider</Button>
       </>}>

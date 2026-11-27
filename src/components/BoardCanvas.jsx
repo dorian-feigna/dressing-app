@@ -83,7 +83,7 @@ export function BoardCanvas({ layers, onChange, garmentsById, editable = true, s
   return (
     <div
       ref={boardRef}
-      className={cx('relative w-full overflow-hidden border border-line', className)}
+      className={cx('relative w-full overflow-hidden rounded-dr-lg border border-line', className)}
       style={{ aspectRatio: ratio, background }}
       onPointerDown={() => editable && onSelect?.(null)}
     >

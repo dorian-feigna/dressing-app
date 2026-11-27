@@ -26,9 +26,9 @@ export function GarmentForm({ value, onChange }) {
       </Field>
       <Field label="Code couleur" hint="Le sous-ton et le nom se proposent depuis la teinte.">
         <div className="flex gap-2">
-          <input type="color" className="h-[42px] w-12 shrink-0 cursor-pointer border border-line bg-surface p-1" value={value.code_hex}
+          <input type="color" className="h-[42px] w-12 shrink-0 cursor-pointer rounded-dr border border-line bg-surface p-1" value={value.code_hex}
             onChange={(e) => onChange({ ...value, code_hex: e.target.value.toUpperCase(), sous_ton: undertoneFromHex(e.target.value), couleur_principale: value.couleur_principale || nameFromHex(e.target.value) })} />
-          <input className="dr-input font-mono text-xs" value={value.code_hex} onChange={(e) => set('code_hex')(e.target.value)} />
+          <input className="dr-input font-mono text-[12px]" value={value.code_hex} onChange={(e) => set('code_hex')(e.target.value)} />
         </div>
       </Field>
       <Field label="Sous-ton"><Select value={value.sous_ton} onChange={set('sous_ton')} options={SOUS_TONS} /></Field>

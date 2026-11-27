@@ -1,16 +1,17 @@
-// Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage.
+// Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage, analyse IA et retouche.
 
 import { useMemo, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { CATEGORIES, COUPES, FORMALITES, SAISONS, SOUS_TONS, sanitizeGarment } from '../data/schema.js';
 import { daysBetween, formatDateShort, formatEUR, formatNumber, todayISO } from '../lib/format.js';
 import { normalize } from '../lib/color.js';
-import { analyzeGarment } from '../services/gemini.js';
-import { isGeminiReady } from '../services/settings.js';
+import { analyzeGarment } from '../services/ai.js';
+import { isAIReady } from '../services/settings.js';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
+import { RetouchEditor } from '../components/RetouchEditor.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
-import { IconArchive, IconFilter, IconPlus, IconSearch, IconSparkle } from '../components/Icons.jsx';
+import { IconArchive, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush } from '../components/Icons.jsx';
 
 const SORTS = [
   { value: 'recent', label: 'Ajout récent' },
@@ -24,7 +25,7 @@ const SORTS = [
 const EMPTY_FILTERS = { couleur: '', saison: '', sous_ton: '', coupe: '', formalite: '', statut: 'actifs' };
 
 export function WardrobeView({ navigate }) {
-  const { garments } = useDressing();
+  const { garments, settings, analysis, analyzePending } = useDressing();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -37,6 +38,8 @@ export function WardrobeView({ navigate }) {
     garments.forEach((g) => g.couleur_principale && !m.has(g.couleur_principale) && m.set(g.couleur_principale, g.code_hex));
     return [...m.entries()];
   }, [garments]);
+
+  const pendingAnalysis = garments.filter((g) => g.a_analyser && !g.archive).length;
 
   const list = useMemo(() => {
     const nq = normalize(q);
@@ -60,7 +63,7 @@ export function WardrobeView({ navigate }) {
       ports_asc: (a, b) => (a.nb_ports || 0) - (b.nb_ports || 0),
       dormant: (a, b) => idle(b) - idle(a),
       prix_desc: (a, b) => (b.prix_achat || 0) - (a.prix_achat || 0),
-      nom: (a, b) => a.nom.localeCompare(b.nom, 'fr'),
+      nom: (a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr'),
     }[sort];
     return out.sort(cmp);
   }, [garments, q, cat, filters, sort]);
@@ -71,10 +74,21 @@ export function WardrobeView({ navigate }) {
   return (
     <div>
       <SectionTitle
-        kicker={`${formatNumber(garments.filter((g) => !g.archive).length)} pièces actives`}
-        title="Le dressing"
-        action={<span className="hidden lg:block"><Button onClick={() => navigate('ajouter')}><IconPlus size={16} /> Ajouter</Button></span>}
+        kicker={`${formatNumber(garments.filter((g) => !g.archive).length)} pièces`}
+        title="Dressing"
       />
+
+      {pendingAnalysis > 0 && (
+        <div className="dr-card mb-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <span className="flex items-center gap-2 text-[13px]">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-warn-soft text-warn"><IconSparkle size={13} /></span>
+            {analysis.running
+              ? <>Analyse en cours : {analysis.done}/{analysis.total}{analysis.message && <span className="text-muted"> · {analysis.message}</span>}</>
+              : <>{pendingAnalysis} fiche(s) en attente d&apos;analyse IA</>}
+          </span>
+          {!analysis.running && isAIReady(settings) && <Button size="sm" variant="secondary" onClick={() => analyzePending()}>Analyser maintenant</Button>}
+        </div>
+      )}
 
       <div className="mb-4 flex gap-2">
         <label className="dr-input flex flex-1 items-center gap-2 py-0">
@@ -86,7 +100,7 @@ export function WardrobeView({ navigate }) {
         </Button>
       </div>
 
-      <div className="dr-scroll-x -mx-1 mb-6 flex gap-2 px-1">
+      <div className="dr-scroll-x -mx-1 mb-8 flex gap-1.5 px-1">
         <Chip active={!cat} onClick={() => setCat('')}>Tout</Chip>
         {CATEGORIES.map((c) => <Chip key={c} active={cat === c} onClick={() => setCat(cat === c ? '' : c)}>{c}</Chip>)}
       </div>
@@ -95,10 +109,10 @@ export function WardrobeView({ navigate }) {
         <div className="dr-card dr-fade mb-8 grid gap-6 p-5 sm:grid-cols-2 lg:grid-cols-3">
           <div className="sm:col-span-2 lg:col-span-3">
             <div className="dr-label mb-2">Couleur</div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {couleurs.map(([nom, hex]) => (
                 <button key={nom} type="button" onClick={() => set('couleur')(nom)}
-                  className={cx('flex h-8 items-center gap-2 rounded-full border px-3 text-xs', filters.couleur === nom ? 'border-ink' : 'border-line')}>
+                  className={cx('dr-press flex h-8 items-center gap-2 rounded-full border px-3 text-[13px]', filters.couleur === nom ? 'border-ink bg-surface-2' : 'border-line')}>
                   <Swatch hex={hex} /> {nom}
                 </button>
               ))}
@@ -106,11 +120,11 @@ export function WardrobeView({ navigate }) {
           </div>
           <div>
             <div className="dr-label mb-2">Saison</div>
-            <div className="flex flex-wrap gap-2">{SAISONS.map((s) => <Chip key={s} active={filters.saison === s} onClick={() => set('saison')(s)}>{s}</Chip>)}</div>
+            <div className="flex flex-wrap gap-1.5">{SAISONS.map((s) => <Chip key={s} active={filters.saison === s} onClick={() => set('saison')(s)}>{s}</Chip>)}</div>
           </div>
           <div>
             <div className="dr-label mb-2">Sous-ton</div>
-            <div className="flex flex-wrap gap-2">{SOUS_TONS.map((s) => <Chip key={s} active={filters.sous_ton === s} onClick={() => set('sous_ton')(s)}>{s}</Chip>)}</div>
+            <div className="flex flex-wrap gap-1.5">{SOUS_TONS.map((s) => <Chip key={s} active={filters.sous_ton === s} onClick={() => set('sous_ton')(s)}>{s}</Chip>)}</div>
           </div>
           <Field label="Coupe"><Select value={filters.coupe} onChange={(v) => setFilters((f) => ({ ...f, coupe: v }))} options={COUPES} placeholder="Toutes" /></Field>
           <Field label="Formalité"><Select value={filters.formalite} onChange={(v) => setFilters((f) => ({ ...f, formalite: v }))} options={FORMALITES.map((f) => ({ value: String(f.v), label: `${f.v} · ${f.label}` }))} placeholder="Toutes" /></Field>
@@ -127,16 +141,16 @@ export function WardrobeView({ navigate }) {
           {garments.length ? 'Aucun résultat pour ces filtres.' : 'Photographie ta première pièce pour commencer.'}
         </Empty>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
           {list.map((g) => (
             <button key={g.id} type="button" onClick={() => setOpenId(g.id)} className="group text-left">
-              <div className={cx('relative aspect-[4/5] border border-line bg-surface p-[12%] transition-colors group-hover:border-line-strong', g.archive && 'opacity-50')}>
-                <GarmentImage garment={g} className="h-full w-full" imgClassName="transition-transform duration-500 group-hover:scale-[1.03]" />
-                {g.a_analyser && <span className="absolute left-2 top-2 rounded-full bg-warn-soft px-2 py-0.5 text-[0.62rem] text-warn">À compléter</span>}
+              <div className={cx('dr-tilt dr-stage relative aspect-[4/5] overflow-hidden rounded-dr-lg border border-line p-[13%] transition-shadow group-hover:shadow-[var(--dr-shadow-2)]', g.archive && 'opacity-50')}>
+                <GarmentImage garment={g} className="h-full w-full" />
+                {g.a_analyser && <span className="absolute left-2.5 top-2.5 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">À analyser</span>}
               </div>
-              <div className="mt-2.5 font-serif text-[1.05rem] leading-tight">{g.nom || 'Sans nom'}</div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[0.72rem] text-muted">
-                <Swatch hex={g.code_hex} size={9} /> {[g.sous_categorie, g.couleur_principale].filter(Boolean).join(' · ')}
+              <div className="mt-2.5 truncate text-[14px] font-medium leading-tight">{g.nom || 'Sans nom'}</div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
+                <Swatch hex={g.code_hex} size={8} /> <span className="truncate">{[g.sous_categorie, g.couleur_principale].filter(Boolean).join(' · ')}</span>
               </div>
             </button>
           ))}
@@ -149,15 +163,17 @@ export function WardrobeView({ navigate }) {
 }
 
 function GarmentDetail({ id, onClose }) {
-  const { garmentsById, updateGarment, settings, getImageUrl, setJournalEntry, entries, notify } = useDressing();
+  const { garmentsById, updateGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment } = useDressing();
   const garment = garmentsById[id];
   const [draft, setDraft] = useState(() => ({ ...garment }));
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [retouch, setRetouch] = useState(null); // { source, mask, limited }
   if (!garment) return null;
 
   const today = todayISO();
   const cpp = garment.prix_achat && garment.nb_ports ? garment.prix_achat / garment.nb_ports : null;
   const wornToday = entries.some((e) => e.date === today && e.statut === 'porte' && e.vetements.includes(id));
+  const blobOf = async (path) => { const u = path && await getImageUrl(path); return u ? (await fetch(u)).blob() : null; };
 
   async function save() {
     const clean = sanitizeGarment(draft);
@@ -169,17 +185,27 @@ function GarmentDetail({ id, onClose }) {
   }
 
   async function analyze() {
-    setBusy(true);
+    setBusy('ia');
     try {
-      const url = await getImageUrl(garment.image_path);
-      const blob = await (await fetch(url)).blob();
-      const patch = await analyzeGarment({ apiKey: settings.gemini.apiKey, model: settings.gemini.model, blob });
+      const { patch, model } = await analyzeGarment(settings, await blobOf(garment.image_path), { onStatus: (m) => notify(m) });
       setDraft((d) => ({ ...d, ...patch }));
-      notify('Fiche proposée par Gemini : vérifie puis enregistre.');
+      notify(`Fiche proposée par ${model} : vérifie puis enregistre.`);
     } catch (e) {
       notify(e.message, 'error');
     } finally {
-      setBusy(false);
+      setBusy('');
+    }
+  }
+
+  async function openRetouch() {
+    setBusy('retouche');
+    try {
+      const source = await blobOf(garment.original_path);
+      const mask = source ? await blobOf(garment.masque_path) : null;
+      // Sans photo d'origine : retouche sur la découpe elle-même (restauration limitée à ses pixels)
+      setRetouch(source ? { source, mask, limited: false } : { source: await blobOf(garment.image_path), mask: null, limited: true });
+    } finally {
+      setBusy('');
     }
   }
 
@@ -188,6 +214,16 @@ function GarmentDetail({ id, onClose }) {
     const base = existing?.statut === 'porte' ? existing : { date: today, statut: 'porte', tenue_id: null, vetements: [], note: existing?.note || '' };
     await setJournalEntry({ ...base, statut: 'porte', tenue_id: null, vetements: [...new Set([...base.vetements, id])] });
     notify('Ajoutée à la tenue du jour.');
+  }
+
+  if (retouch) {
+    return (
+      <RetouchEditor
+        source={retouch.source} mask={retouch.mask} limited={retouch.limited}
+        onCancel={() => setRetouch(null)}
+        onApply={async (result) => { await retouchGarment(garment, result); notify('Détourage mis à jour.'); setRetouch(null); }}
+      />
+    );
   }
 
   return (
@@ -201,19 +237,20 @@ function GarmentDetail({ id, onClose }) {
       </>}>
       <div className="grid gap-8 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div>
-          <div className="aspect-[4/5] border border-line bg-surface p-[10%]"><GarmentImage garment={garment} className="h-full w-full" /></div>
-          <dl className="mt-4 grid grid-cols-3 divide-x divide-line border border-line bg-surface text-center">
-            <div className="p-3"><dt className="dr-label">Ports</dt><dd className="dr-title mt-1 text-2xl">{formatNumber(garment.nb_ports)}</dd></div>
-            <div className="p-3"><dt className="dr-label">Coût / port</dt><dd className="dr-title mt-1 text-2xl">{cpp ? formatEUR(cpp, 2) : '—'}</dd></div>
-            <div className="p-3"><dt className="dr-label">Dernier</dt><dd className="mt-2 text-xs">{formatDateShort(garment.dernier_port)}</dd></div>
+          <div className="dr-stage aspect-[4/5] rounded-dr-lg border border-line p-[11%]"><GarmentImage garment={garment} className="h-full w-full" /></div>
+          <dl className="mt-3 grid grid-cols-3 divide-x divide-line rounded-dr-lg border border-line bg-surface text-center">
+            <div className="p-3"><dt className="dr-label">Ports</dt><dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatNumber(garment.nb_ports)}</dd></div>
+            <div className="p-3"><dt className="dr-label">Coût / port</dt><dd className="mt-1 text-[20px] font-semibold tabular-nums">{cpp ? formatEUR(cpp, 2) : '—'}</dd></div>
+            <div className="p-3"><dt className="dr-label">Dernier</dt><dd className="mt-2 text-[12px]">{formatDateShort(garment.dernier_port)}</dd></div>
           </dl>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" disabled={wornToday} onClick={wearToday}>{wornToday ? 'Portée aujourd’hui' : 'Portée aujourd’hui ?'}</Button>
-            {isGeminiReady(settings) && (
-              <Button variant="secondary" size="sm" disabled={busy} onClick={analyze}>{busy ? <Spinner /> : <IconSparkle size={15} />} Analyser</Button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" disabled={wornToday} onClick={wearToday}>{wornToday ? 'Portée aujourd’hui' : 'Portée aujourd’hui'}</Button>
+            <Button variant="secondary" size="sm" disabled={!!busy} onClick={openRetouch}>{busy === 'retouche' ? <Spinner /> : <IconBrush size={15} />} Retoucher le détourage</Button>
+            {isAIReady(settings) && (
+              <Button variant="secondary" size="sm" disabled={!!busy} onClick={analyze}>{busy === 'ia' ? <Spinner /> : <IconSparkle size={15} />} Analyser</Button>
             )}
           </div>
-          <p className="mt-3 text-xs text-faint">{garment.id} · ajoutée le {formatDateShort(garment.date_ajout)}</p>
+          <p className="mt-3 text-[12px] text-faint">{garment.id} · ajoutée le {formatDateShort(garment.date_ajout)}</p>
         </div>
         <GarmentForm value={draft} onChange={setDraft} />
       </div>

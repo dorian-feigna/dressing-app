@@ -11,8 +11,8 @@ function Kpi({ label, value, sub }) {
   return (
     <div className="bg-surface p-5">
       <div className="dr-label mb-2">{label}</div>
-      <div className="dr-title text-4xl">{value}</div>
-      {sub && <div className="mt-1 text-xs text-muted">{sub}</div>}
+      <div className="dr-title text-[32px]">{value}</div>
+      {sub && <div className="mt-1 text-[12px] text-muted">{sub}</div>}
     </div>
   );
 }
@@ -29,12 +29,12 @@ function Panel({ title, children, className = '' }) {
 function Row({ g, right, sub }) {
   return (
     <li className="flex items-center gap-3 py-2.5">
-      <GarmentImage garment={g} className="h-11 w-11 shrink-0 border border-line bg-surface p-1" />
+      <GarmentImage garment={g} flat className="dr-stage h-11 w-11 shrink-0 rounded-[10px] border border-line p-1.5" />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm">{g.nom}</div>
-        {sub && <div className="text-xs text-muted">{sub}</div>}
+        <div className="truncate text-[13px]">{g.nom}</div>
+        {sub && <div className="text-[12px] text-muted">{sub}</div>}
       </div>
-      <div className="text-right text-sm tabular-nums">{right}</div>
+      <div className="text-right text-[13px] tabular-nums">{right}</div>
     </li>
   );
 }
@@ -61,7 +61,7 @@ export function StatsView() {
         <Panel title="Répartition par catégorie">
           <ul className="space-y-3">
             {s.parCategorie.map((c) => (
-              <li key={c.categorie} className="grid grid-cols-[8.5rem_1fr_4.5rem] items-center gap-3 text-sm">
+              <li key={c.categorie} className="grid grid-cols-[8.5rem_1fr_4.5rem] items-center gap-3 text-[13px]">
                 <span>{c.categorie}</span>
                 <span className="h-1.5 bg-bg"><span className="block h-1.5 bg-accent" style={{ width: `${(c.n / maxCat) * 100}%` }} /></span>
                 <span className="text-right tabular-nums text-muted">{c.n} · {formatPct(c.part)}</span>
@@ -74,7 +74,7 @@ export function StatsView() {
           <div className="mb-5 flex h-10 overflow-hidden border border-line">
             {s.palette.map((p) => <span key={p.nom} title={`${p.nom} · ${p.n}`} style={{ background: p.hex, flex: p.n }} />)}
           </div>
-          <ul className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+          <ul className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
             {s.palette.map((p) => (
               <li key={p.nom} className="flex items-center gap-2">
                 <Swatch hex={p.hex} size={12} />
@@ -99,12 +99,12 @@ export function StatsView() {
                 <Row key={g.id} g={g} right={jours === null ? '—' : `${formatNumber(jours)} j`} sub={jamais ? 'Jamais portée' : `Dernier port : ${formatDateShort(g.dernier_port)}`} />
               ))}
             </ul>
-          ) : <p className="text-sm text-muted">Aucune pièce dormante : tout le dressing tourne.</p>}
+          ) : <p className="text-[13px] text-muted">Aucune pièce dormante : tout le dressing tourne.</p>}
         </Panel>
 
         <Panel title="Coût par port" className="lg:col-span-2">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-sm">
+            <table className="w-full min-w-[520px] text-[13px]">
               <thead>
                 <tr className="border-b border-line text-left">
                   <th className="dr-label py-2 font-normal">Pièce</th>

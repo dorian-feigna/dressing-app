@@ -1,31 +1,47 @@
 // Coquille de navigation : en-tête éditorial (ordinateur) + barre d'onglets (mobile).
 // Routage par hash (#/studio) : bouton retour du téléphone fonctionnel, compatible GitHub Pages.
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useDressing } from './data/DressingStore.jsx';
 import { WardrobeView } from './views/WardrobeView.jsx';
-import { AddGarmentView } from './views/AddGarmentView.jsx';
-import { StylistView } from './views/StylistView.jsx';
-import { StudioView } from './views/StudioView.jsx';
-import { CalendarView } from './views/CalendarView.jsx';
-import { StatsView } from './views/StatsView.jsx';
-import { TryOnView } from './views/TryOnView.jsx';
-import { SettingsView } from './views/SettingsView.jsx';
-import { ProfileView } from './views/ProfileView.jsx';
 import { Button, IconButton, Spinner, Toasts, cx } from './components/ui.jsx';
 import { IconCalendar, IconChart, IconCloudOff, IconFigure, IconHanger, IconLayers, IconPlus, IconSettings, IconSparkle, IconSync, IconUser } from './components/Icons.jsx';
 
+// Vue d'accueil (Dressing) dans le paquet principal ; les autres sont chargées à la demande, puis
+// préchargées en arrière-plan une fois l'app affichée (navigation instantanée et disponibles hors ligne).
+const LOADERS = {
+  ajouter: () => import('./views/AddGarmentView.jsx').then((m) => ({ default: m.AddGarmentView })),
+  styliste: () => import('./views/StylistView.jsx').then((m) => ({ default: m.StylistView })),
+  studio: () => import('./views/StudioView.jsx').then((m) => ({ default: m.StudioView })),
+  calendrier: () => import('./views/CalendarView.jsx').then((m) => ({ default: m.CalendarView })),
+  stats: () => import('./views/StatsView.jsx').then((m) => ({ default: m.StatsView })),
+  essayage: () => import('./views/TryOnView.jsx').then((m) => ({ default: m.TryOnView })),
+  profil: () => import('./views/ProfileView.jsx').then((m) => ({ default: m.ProfileView })),
+  reglages: () => import('./views/SettingsView.jsx').then((m) => ({ default: m.SettingsView })),
+};
+const L = Object.fromEntries(Object.entries(LOADERS).map(([k, load]) => [k, lazy(load)]));
+
 const VIEWS = {
   dressing: { label: 'Dressing', Comp: WardrobeView, icon: IconHanger },
-  ajouter: { label: 'Ajouter', Comp: AddGarmentView, icon: IconPlus },
-  styliste: { label: 'Styliste', Comp: StylistView, icon: IconSparkle },
-  studio: { label: 'Studio', Comp: StudioView, icon: IconLayers },
-  calendrier: { label: 'Calendrier', Comp: CalendarView, icon: IconCalendar },
-  stats: { label: 'Statistiques', Comp: StatsView, icon: IconChart },
-  essayage: { label: 'Essayage', Comp: TryOnView, icon: IconFigure },
-  profil: { label: 'Profil', Comp: ProfileView, icon: IconUser },
-  reglages: { label: 'Réglages', Comp: SettingsView, icon: IconSettings },
+  ajouter: { label: 'Ajouter', Comp: L.ajouter, icon: IconPlus },
+  styliste: { label: 'Styliste', Comp: L.styliste, icon: IconSparkle },
+  studio: { label: 'Studio', Comp: L.studio, icon: IconLayers },
+  calendrier: { label: 'Calendrier', Comp: L.calendrier, icon: IconCalendar },
+  stats: { label: 'Statistiques', Comp: L.stats, icon: IconChart },
+  essayage: { label: 'Essayage', Comp: L.essayage, icon: IconFigure },
+  profil: { label: 'Profil', Comp: L.profil, icon: IconUser },
+  reglages: { label: 'Réglages', Comp: L.reglages, icon: IconSettings },
 };
+
+/** Précharge toutes les vues (et le module 3D) quand le navigateur est inactif. */
+function prefetchViews() {
+  const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1500));
+  idle(() => {
+    Object.values(LOADERS).forEach((load) => load().catch(() => {}));
+    import('./components/Mannequin3D.jsx').catch(() => {});
+    import('./components/RetouchEditor.jsx').catch(() => {});
+  });
+}
 const DESKTOP_NAV = ['dressing', 'styliste', 'studio', 'calendrier', 'essayage', 'profil', 'stats'];
 const MOBILE_NAV = ['dressing', 'studio', 'ajouter', 'styliste', 'calendrier'];
 const MOBILE_TOP = ['essayage', 'profil', 'stats', 'reglages'];
@@ -46,6 +62,8 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, [hashRouting, initialView]);
+
+  useEffect(() => { if (status === 'ready') prefetchViews(); }, [status === 'ready']); // eslint-disable-line react-hooks/exhaustive-deps
 
   const navigate = useCallback((v, p = null) => {
     setParams(p);
@@ -110,7 +128,11 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
           </div>
         )}
         {status === 'error' && view === 'reglages' && <div className="mt-10"><SettingsView /></div>}
-        {status === 'ready' && <div key={view} className="dr-fade"><Comp navigate={navigate} params={params} /></div>}
+        {status === 'ready' && (
+          <Suspense fallback={<div className="flex justify-center py-24"><Spinner className="h-5 w-5" /></div>}>
+            <div key={view} className="dr-fade"><Comp navigate={navigate} params={params} /></div>
+          </Suspense>
+        )}
       </main>
 
       {/* Barre d'onglets mobile flottante */}

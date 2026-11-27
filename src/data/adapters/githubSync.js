@@ -183,12 +183,15 @@ export function createGithubAdapter({ owner, repo, branch = 'main', token }) {
     async loadAll() {
       try {
         if (readQueue().length) await serialize(flushQueue);
-        const entries = await Promise.all(Object.keys(COLLECTIONS).map(async (c) => {
-          const { doc, sha } = await readJson(c);
-          writeCache(c, { doc, sha });
-          return [c, doc];
-        }));
-        const { text: skillXml } = await readText(SKILL_FILE);
+        // Collections et référentiel lus en parallèle
+        const [entries, { text: skillXml }] = await Promise.all([
+          Promise.all(Object.keys(COLLECTIONS).map(async (c) => {
+            const { doc, sha } = await readJson(c);
+            writeCache(c, { doc, sha });
+            return [c, doc];
+          })),
+          readText(SKILL_FILE),
+        ]);
         return { ...Object.fromEntries(entries), skillXml, offline: false };
       } catch (e) {
         if (!isNetworkError(e)) throw e;

@@ -67,8 +67,6 @@ export function deltaE2000(lab1, lab2) {
   return Math.sqrt((dLp / Sl) ** 2 + (dCp / Sc) ** 2 + (dHp / Sh) ** 2 + Rt * (dCp / Sc) * (dHp / Sh));
 }
 
-export const deltaE = (hex1, hex2) => deltaE2000(hexToLab(hex1), hexToLab(hex2));
-
 // ------------------------------------------------------------------ seuils
 export const SEUILS_COLORIMETRIE = {
   teintePeauNeutre: 55,   // h* de la peau (°) : au-dessus → plus jaune (chaud), en dessous → plus rosé (froid)

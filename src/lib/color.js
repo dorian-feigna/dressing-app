@@ -81,8 +81,3 @@ export function nameFromHex(hex) {
   }
   return best;
 }
-
-/** Couleur de texte lisible sur un fond donné. */
-export function readableOn(hex) {
-  return lightness(hex) > 60 ? '#1A1A1A' : '#FFFFFF';
-}

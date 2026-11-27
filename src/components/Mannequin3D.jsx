@@ -1,31 +1,24 @@
 // Cabine d'essayage 3D (Three.js, rendu local et gratuit).
 //
-// Mannequin de vitrine procédural (three/body.js) habillé de patrons 3D de vêtements (three/garments3d.js)
-// texturés avec les photos de face et de dos : vraie 3D, rotation libre à 360°, rotation automatique en option.
+// Corps homme ou femme (three/body.js, modèles préparés hors ligne) habillé de patrons 3D de vêtements
+// (three/garments3d.js) texturés avec les photos de face et de dos. Rotation manuelle libre à 360°.
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { BASE_H, bodyKeys, buildMannequin } from '../three/body.js';
-import { loadBodyModel, morphBody } from '../three/glbBody.js';
+import { BASE_H } from '../three/geometry.js';
+import { loadBody, morphBody } from '../three/body.js';
 import { buildGarment3D, disposeGroup } from '../three/garments3d.js';
-
-function loadImg(url) {
-  return new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = url; });
-}
-
-export const FINITIONS = [
-  { id: 'albatre', label: 'Albâtre', color: '#ECEAE6' },
-  { id: 'pierre', label: 'Pierre', color: '#C9C6C0' },
-  { id: 'sable', label: 'Sable', color: '#D9C7AE' },
-  { id: 'noyer', label: 'Noyer', color: '#8A6A50' },
-  { id: 'graphite', label: 'Graphite', color: '#4A4A4E' },
-];
+import { FINITIONS } from '../data/profile.js';
+import { loadImage } from '../lib/image.js';
+import { Button } from './ui.jsx';
 
 // ------------------------------------------------------------------ composant
-export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'neutre', finition = FINITIONS[0].color, pieces = [], adjustments = {}, getImageUrl, autoRotate = false, className, onError }, ref) {
+export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'homme', finition = FINITIONS[0].color, pieces = [], adjustments = {}, getImageUrl, className }, ref) {
   const [bodyVersion, setBodyVersion] = useState(0);
+  const [status, setStatus] = useState('loading'); // loading | ready | error
+  const [attempt, setAttempt] = useState(0);
   const hostRef = useRef(null);
   const three = useRef(null);
 
@@ -55,7 +48,6 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'neu
     controls.dampingFactor = 0.08;
     controls.minDistance = 2.2;
     controls.maxDistance = 6.5;
-    controls.autoRotateSpeed = 1.6;
     controls.minPolarAngle = 1.2;
     controls.maxPolarAngle = 1.75;
     controls.update();
@@ -117,51 +109,36 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'neu
     };
   }, []);
 
-  // Corps : reconstruit quand la morphologie ou la finition change
-  // Corps : mannequin procédural (neutre) ou modèle réaliste homme / femme, reconstruit à chaque
-  // changement de morphologie ; ses mesures (t.keys) servent à ajuster les vêtements.
+  // Corps : reconstruit à chaque changement de sexe, de morphologie ou de finition ;
+  // ses mesures (t.keys) servent à ajuster les vêtements.
   useEffect(() => {
     let alive = true;
     const t = three.current;
     if (!t) return undefined;
-    (async () => {
-      let body, keys;
-      const scale = BASE_H * Math.min(1.08, Math.max(0.9, morpho.taille / 178));
-      if (sexe === 'homme' || sexe === 'femme') {
-        try {
-          const model = await loadBodyModel(`${import.meta.env.BASE_URL}models/${sexe}.glb`);
-          const res = morphBody(model, morpho);
-          const mat = new THREE.MeshPhysicalMaterial({ color: finition, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.5, sheen: 0.2 });
-          const mesh = new THREE.Mesh(res.geometry, mat);
-          mesh.castShadow = true; mesh.receiveShadow = true;
-          body = new THREE.Group();
-          body.add(mesh);
-          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.012, 64), new THREE.MeshPhysicalMaterial({ color: '#E2E0DC', roughness: 0.35, clearcoat: 0.6 }));
-          base.position.y = -0.006; base.receiveShadow = true;
-          body.add(base);
-          body.scale.setScalar(scale);
-          keys = res.keys;
-        } catch (e) {
-          onError?.(`Modèle 3D ${sexe} indisponible (${e.message}) : mannequin neutre utilisé.`);
-        }
-      }
-      if (!body) {
-        body = buildMannequin(morpho, finition);
-        keys = bodyKeys(morpho);
-      }
+    setStatus((s) => (s === 'ready' ? s : 'loading'));
+    loadBody(sexe).then((model) => {
       if (!alive) return;
+      const scale = BASE_H * Math.min(1.08, Math.max(0.9, morpho.taille / 178));
+      const res = morphBody(model, morpho);
+      const body = new THREE.Group();
+      const mesh = new THREE.Mesh(res.geometry, new THREE.MeshPhysicalMaterial({ color: finition, roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.5, sheen: 0.2 }));
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      body.add(mesh);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.012, 64), new THREE.MeshPhysicalMaterial({ color: '#E2E0DC', roughness: 0.35, clearcoat: 0.6 }));
+      base.position.y = -0.006; base.receiveShadow = true;
+      body.add(base);
+      body.scale.setScalar(scale);
       if (t.body) { t.root.remove(t.body); t.body.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
       t.body = body;
-      t.keys = keys;
+      t.keys = res.keys;
       t.root.add(body);
       t.garments.scale.setScalar(scale);
       t.controls.target.set(0, 0.53 * scale, 0);
+      setStatus('ready');
       setBodyVersion((v) => v + 1);
-    })();
+    }).catch(() => { if (alive) setStatus('error'); });
     return () => { alive = false; };
-  }, [morpho, finition, sexe]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => { if (three.current) three.current.controls.autoRotate = autoRotate; }, [autoRotate]);
+  }, [morpho, finition, sexe, attempt]);
 
   // Vêtements : patrons reconstruits quand les pièces, leurs réglages ou la morphologie changent
   useEffect(() => {
@@ -174,10 +151,10 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'neu
         try {
           const [fu, bu] = await Promise.all([getImageUrl(g.image_path), g.image_dos_path ? getImageUrl(g.image_dos_path) : null]);
           if (!fu) continue;
-          const front = t.imgCache.get(fu) || await loadImg(fu);
+          const front = t.imgCache.get(fu) || await loadImage(fu);
           t.imgCache.set(fu, front);
           let back = null;
-          if (bu) { back = t.imgCache.get(bu) || await loadImg(bu); t.imgCache.set(bu, back); }
+          if (bu) { back = t.imgCache.get(bu) || await loadImage(bu); t.imgCache.set(bu, back); }
           const grp = buildGarment3D(g, { front, back }, t.keys, adjustments[g.id]);
           if (grp) groups.push(grp);
         } catch (e) {
@@ -205,7 +182,21 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'neu
     },
   }), []);
 
-  return <div ref={hostRef} className={className} style={{ touchAction: 'none' }} />;
+  return (
+    <div className={className} style={{ position: 'relative' }}>
+      <div ref={hostRef} className="absolute inset-0" style={{ touchAction: 'none' }} />
+      {status !== 'ready' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+          {status === 'loading' ? <span className="text-[13px] text-muted">Chargement du mannequin…</span> : (
+            <>
+              <p className="max-w-xs text-[13px] text-muted">Modèle 3D indisponible : vérifie ta connexion (il est téléchargé une seule fois, puis disponible hors ligne).</p>
+              <Button variant="secondary" size="sm" onClick={() => setAttempt((a) => a + 1)}>Réessayer</Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
 });
 
 export default Mannequin3D;

@@ -11,7 +11,7 @@ import { analyzeGarment } from '../services/ai.js';
 import { claudeDesktopAnalyzePrompt } from '../services/prompts.js';
 import { isAIReady } from '../services/settings.js';
 import { GarmentForm } from '../components/GarmentForm.jsx';
-import { RetouchEditor } from '../components/RetouchEditor.jsx';
+import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, SectionTitle, Spinner, Toggle, portal } from '../components/ui.jsx';
 import { IconBrush, IconCamera, IconClose, IconImage, IconRotate, IconSparkle } from '../components/Icons.jsx';
 

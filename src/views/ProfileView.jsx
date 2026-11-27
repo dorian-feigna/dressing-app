@@ -7,8 +7,10 @@ import { useDressing } from '../data/DressingStore.jsx';
 import { idbDel, idbGet, idbSet } from '../data/idb.js';
 import { downscaleBlob, blobToCanvas } from '../lib/image.js';
 import { rgbToHex } from '../lib/color.js';
+import { todayISO } from '../lib/format.js';
 import { SAISONS_COULEUR, STATUT_LABEL, analyzeColorimetry, colorMatch, nearFace } from '../services/colorimetry.js';
-import { FINITIONS, MorphoControls } from '../components/MorphoControls.jsx';
+import { MorphoControls } from '../components/MorphoControls.jsx';
+import { FINITIONS } from '../data/profile.js';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { Button, SectionTitle, Segmented, Select, Spinner, Swatch, cx } from '../components/ui.jsx';
 import { IconCamera, IconTrash } from '../components/Icons.jsx';
@@ -36,8 +38,8 @@ export function ProfileView() {
           <h2 className="mb-4 text-[15px] font-semibold">Corps du mannequin 3D</h2>
           <div className="dr-stage mb-5 h-[340px] overflow-hidden rounded-dr-lg border border-line">
             <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
-              <Mannequin3D morpho={body} sexe={profil.sexe || 'neutre'} finition={profil.finition || FINITIONS[0].color} pieces={[]}
-                getImageUrl={NO_IMAGE} autoRotate className="h-full w-full" onError={(m) => notify(m, 'error')} />
+              <Mannequin3D morpho={body} sexe={profil.sexe} finition={profil.finition || FINITIONS[0].color} pieces={[]}
+                getImageUrl={NO_IMAGE} className="h-full w-full cursor-grab active:cursor-grabbing" />
             </Suspense>
           </div>
           <MorphoControls profil={profil} onChange={updateProfil} />
@@ -145,7 +147,7 @@ function FaceAnalysis({ colorimetrie, onSave, notify }) {
 
   function analyze() {
     const res = analyzeColorimetry({ ...colors, veines, bijoux });
-    onSave({ ...colors, veines, bijoux, ...res, choix_manuel: false, date: new Date().toISOString().slice(0, 10) });
+    onSave({ ...colors, veines, bijoux, ...res, choix_manuel: false, date: todayISO() });
   }
 
   const zoneInfo = ZONES.find((o) => o.value === zone);

@@ -18,8 +18,6 @@ const wait = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Annulé', 'AbortError')); });
 });
 
-export const isAIConfigured = (s) => Boolean(s.gemini.apiKey || (s.secondaire?.enabled && s.secondaire.apiKey));
-
 /** Exécute fn avec nouvelles tentatives sur erreurs transitoires. */
 export async function withRetry(fn, { delays = RETRY_DELAYS, onRetry, signal } = {}) {
   let last;

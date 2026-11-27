@@ -22,8 +22,7 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
 
   const [state, setState] = useState({
     status: 'loading', error: null, offline: false,
-    dressing: normalizeDoc('dressing'), tenues: normalizeDoc('tenues'), journal: normalizeDoc('journal'),
-    profil: normalizeDoc('profil'),
+    ...Object.fromEntries(Object.keys(COLLECTIONS).map((c) => [c, normalizeDoc(c)])),
     skillXml: bundledSkill,
   });
   const [pending, setPending] = useState(0);
@@ -34,7 +33,7 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
   const [imgVersion, setImgVersion] = useState(0); // incrémenté après une retouche → rechargement des vignettes
   const stateRef = useRef(state);
   stateRef.current = state;
-  const inflight = useRef({ dressing: 0, tenues: 0, journal: 0, profil: 0 });
+  const inflight = useRef(Object.fromEntries(Object.keys(COLLECTIONS).map((c) => [c, 0])));
   const profilTimer = useRef(null);
   const profilPatch = useRef(null);
   const urlCache = useRef(new Map());
@@ -53,8 +52,7 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
       const data = await adapter.loadAll();
       setState((s) => ({
         ...s, status: 'ready', offline: data.offline,
-        dressing: data.dressing, tenues: data.tenues, journal: data.journal,
-        profil: data.profil || normalizeDoc('profil'),
+        ...Object.fromEntries(Object.keys(COLLECTIONS).map((c) => [c, data[c] || normalizeDoc(c)])),
         skillXml: data.skillXml || bundledSkill,
       }));
       setPending(adapter.pendingCount());

@@ -5,7 +5,8 @@
 //     les modifications faites entre-temps par Claude Desktop ou un autre appareil) ;
 //   - mise en file d'attente telle quelle si l'appareil est hors ligne.
 
-import { COLLECTIONS, normalizeDoc } from './schema.js';
+import { normalizeDoc } from './schema.js';
+import { normalizeProfil } from './profile.js';
 
 const stamp = (doc) => ({ ...doc, updated_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
 
@@ -53,10 +54,10 @@ const HANDLERS = {
   // ---------------------------------------------------------------- profil.json (fusion d'un patch)
   'profil.set': (doc, { patch }) => ({
     ...doc,
-    profil: {
+    profil: normalizeProfil({
       ...doc.profil, ...patch,
       morphologie: { ...doc.profil.morphologie, ...(patch.morphologie || {}) },
-    },
+    }),
   }),
 
   // ---------------------------------------------------------------- remplacement complet (migration)
@@ -67,8 +68,4 @@ export function applyOp(doc, op) {
   const handler = HANDLERS[op.type];
   if (!handler) throw new Error(`Opération inconnue : ${op.type}`);
   return stamp(handler(normalizeDoc(op.collection, doc), op.payload));
-}
-
-export function fileOf(collection) {
-  return COLLECTIONS[collection].file;
 }

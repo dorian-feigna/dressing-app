@@ -9,7 +9,7 @@
 // Les faces sont réparties en deux groupes (devant / dos) selon l'orientation de leur normale.
 
 import * as THREE from 'three';
-import { ellipsoid, loft } from './body.js';
+import { ellipsoid, loft } from './geometry.js';
 import { analyzeLayout, makeSwatch } from './textureLayout.js';
 
 const EASE = { 'Ajustée': 0.005, 'Droite': 0.011, 'Ample': 0.022, 'Oversize': 0.034 };
@@ -214,7 +214,7 @@ const fabricMat = (map, extra = {}) => new THREE.MeshStandardMaterial({ map, rou
  * Construit le vêtement 3D.
  * @param garment fiche du vêtement
  * @param images  { front: HTMLImageElement, back?: HTMLImageElement }
- * @param k       sections et repères du corps (bodyKeys() procédural ou corps GLB mesuré)
+ * @param k       sections et repères du corps mesuré (three/body.js → morphBody().keys)
  * @param adjust  { ampleur = 0, longueur = 0 } (fractions de la hauteur)
  * @returns THREE.Group | null (accessoire sans représentation 3D)
  */
@@ -274,7 +274,8 @@ export function buildGarment3D(garment, images, k, adjust = {}) {
   };
   const trousers = (legEnd, pEase, withPelvis = true) => {
     const waistTop = L.waist + 0.005;
-    const pelvis = shellKeys(k, L.crotch, waistTop, pEase);
+    // Fond de pantalon prolongé sous l'entrejambe : couvre la jonction des deux jambes
+    const pelvis = shellKeys(k, L.crotch - 0.025, waistTop, pEase);
     const legs = [-1, 1].map((s) => legKeys(k, s, legEnd - dl, pEase, garment.coupe));
     const [xMin, xMax] = xRange([...pelvis, ...legs.flat()]);
     const yTop = waistTop, yBot = Math.min(...legs.map((l) => l[l.length - 1].y));

@@ -10,7 +10,7 @@ import { processGarmentPhoto } from '../services/backgroundRemoval.js';
 import { isAIReady } from '../services/settings.js';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
-import { RetouchEditor } from '../components/RetouchEditor.jsx';
+import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
 import { IconArchive, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush } from '../components/Icons.jsx';
 import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from '../services/colorimetry.js';

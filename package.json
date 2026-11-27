@@ -6,6 +6,8 @@
   "description": "Module Dressing — PWA de gestion de garde-robe et de stylisme (0 € de coût récurrent)",
   "scripts": {
     "dev": "vite --host",
+    "models": "node scripts/prepare-bodies.mjs",
+    "prebuild": "node scripts/prepare-bodies.mjs",
     "build": "vite build",
     "preview": "vite preview --host",
     "test": "vitest run"

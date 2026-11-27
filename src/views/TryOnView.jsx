@@ -15,9 +15,10 @@ import { BoardCanvas, autoLayout, exportBoard } from '../components/BoardCanvas.
 import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { RuleBadges } from '../components/Outfit.jsx';
-import { FINITIONS, MorphoControls, Slider } from '../components/MorphoControls.jsx';
+import { MorphoControls, Slider } from '../components/MorphoControls.jsx';
+import { FINITIONS } from '../data/profile.js';
 import { Button, Empty, IconButton, SectionTitle, Segmented, Spinner, cx } from '../components/ui.jsx';
-import { IconCopy, IconDownload, IconExternal, IconImage, IconRotate, IconShare, IconZoomFit } from '../components/Icons.jsx';
+import { IconCopy, IconDownload, IconExternal, IconImage, IconShare, IconZoomFit } from '../components/Icons.jsx';
 
 // Three.js n'est chargé qu'à l'ouverture de la cabine (≈ 600 Ko)
 const Mannequin3D = lazy(() => import('../components/Mannequin3D.jsx'));
@@ -28,7 +29,6 @@ export function TryOnView({ params }) {
   const [mode, setMode] = useState('basique');
   const [ids, setIds] = useState(params?.vetements || []);
   const [adjust, setAdjust] = useState({}); // { [id]: { ampleur, longueur } } en fractions de la hauteur
-  const [spin, setSpin] = useState(false);
   const [selected, setSelected] = useState(null);
   const [picker, setPicker] = useState(false);
   const viewer = useRef(null);
@@ -55,11 +55,10 @@ export function TryOnView({ params }) {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="dr-stage relative overflow-hidden rounded-dr-xl border border-line">
             <Suspense fallback={<div className="flex h-[70vh] items-center justify-center"><Spinner className="h-6 w-6" /></div>}>
-              <Mannequin3D ref={viewer} morpho={body} sexe={profil.sexe || 'neutre'} onError={(m) => notify(m, 'error')} finition={profil.finition || FINITIONS[0].color} pieces={pieces} adjustments={adjust} autoRotate={spin}
+              <Mannequin3D ref={viewer} morpho={body} sexe={profil.sexe} finition={profil.finition || FINITIONS[0].color} pieces={pieces} adjustments={adjust}
                 getImageUrl={getImageUrl} className="h-[68vh] min-h-[460px] w-full cursor-grab active:cursor-grabbing" />
             </Suspense>
             <div className="absolute right-3 top-3 flex gap-1">
-              <IconButton label={spin ? 'Arrêter la rotation' : 'Rotation automatique 360°'} active={spin} className={spin ? '' : 'dr-glass'} onClick={() => setSpin((v) => !v)}><IconRotate size={17} /></IconButton>
               <IconButton label="Recentrer la vue" className="dr-glass" onClick={() => viewer.current?.resetView()}><IconZoomFit size={17} /></IconButton>
               <IconButton label="Exporter en PNG" className="dr-glass" disabled={!pieces.length}
                 onClick={async () => downloadBlob(await viewer.current.exportPNG(), 'essayage-3d.png')}><IconDownload size={17} /></IconButton>

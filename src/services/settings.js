@@ -12,7 +12,6 @@ export const DEFAULT_SETTINGS = {
   meteo: { mode: 'geo', ville: '', lat: null, lon: null }, // mode : 'geo' | 'manuel'
   // keepOriginals : conserve la photo source et le masque de détourage (dossier originals/) pour retoucher plus tard
   images: { format: 'image/webp', maxSize: 800, quality: 0.9, model: 'isnet_fp16', exposure: 0.5, keepOriginals: true },
-  mannequin: { taille: 178, epaules: 1, tour_taille: 1, hanches: 1, teint: '#E7E2DA' },
 };
 
 function merge(base, over) {
@@ -37,5 +36,4 @@ export function saveSettings(settings) {
 }
 
 export const isGithubReady = (s) => s.storage === 'github' && s.github.owner && s.github.repo && s.github.token;
-export const isGeminiReady = (s) => Boolean(s.gemini.apiKey);
 export const isAIReady = (s) => Boolean(s.gemini.apiKey || (s.secondaire?.enabled && s.secondaire.apiKey));

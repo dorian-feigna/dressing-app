@@ -1,6 +1,8 @@
 // Schéma des données — source de vérité côté code. Les fichiers JSON restent lisibles et éditables
 // à la main, par Claude Desktop ou par l'application centrale.
 
+import { DEFAULT_PROFIL, normalizeProfil } from './profile.js';
+
 export const SCHEMA_VERSION = 1;
 
 /** Collections : nom logique → fichier JSON et clé du tableau principal. */
@@ -10,14 +12,6 @@ export const COLLECTIONS = {
   journal: { file: 'journal_tenues.json', key: 'entrees' },
   // Profil : objet unique (sexe, morphologie, colorimétrie) — la photo du visage n'y figure jamais
   profil: { file: 'profil.json', key: 'profil', object: true },
-};
-
-/** Profil par défaut (morphologie 1 = proportions d'origine du modèle 3D). */
-export const DEFAULT_PROFIL = {
-  sexe: 'neutre',
-  morphologie: { taille: 178, epaules: 1, tour_taille: 1, hanches: 1 },
-  finition: null,
-  colorimetrie: null,
 };
 
 export const SKILL_FILE = 'styling_skill.xml';
@@ -66,7 +60,7 @@ export function normalizeDoc(collection, raw) {
     const p = raw[key] && typeof raw[key] === 'object' && !Array.isArray(raw[key]) ? raw[key] : {};
     return {
       schema_version: raw.schema_version ?? SCHEMA_VERSION, updated_at: raw.updated_at ?? null, ...raw,
-      [key]: { ...DEFAULT_PROFIL, ...p, morphologie: { ...DEFAULT_PROFIL.morphologie, ...(p.morphologie || {}) } },
+      [key]: normalizeProfil(p),
     };
   }
   if (Array.isArray(raw)) return { ...emptyDoc(collection), [key]: raw };

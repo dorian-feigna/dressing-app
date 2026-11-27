@@ -1,11 +1,12 @@
 // Service worker — stratégie de cache explicite et auditable.
 //  • Navigation (HTML)            : réseau d'abord, cache en secours → l'app s'ouvre hors ligne.
 //  • /assets/ (fichiers hachés)   : cache d'abord (immuables).
+//  • /models/ (corps 3D)         : cache d'abord, renouvelés à chaque changement de VERSION.
 //  • Modèle de détourage IMG.LY   : cache d'abord (téléchargé une seule fois, plusieurs dizaines de Mo).
 //  • API GitHub, Gemini, Open-Meteo : JAMAIS mis en cache ici (données personnelles / authentifiées) ;
 //    le hors-ligne de ces données est géré par l'application (localStorage + IndexedDB).
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 const APP_CACHE = `dressing-app-${VERSION}`;
 const MODEL_CACHE = 'dressing-models';
 const PRECACHE = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
@@ -55,7 +56,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(request));
-  } else if (url.pathname.includes('/assets/') || url.pathname.includes('/icons/')) {
+  } else if (url.pathname.includes('/assets/') || url.pathname.includes('/icons/') || url.pathname.includes('/models/')) {
     event.respondWith(cacheFirst(request, APP_CACHE));
   } else {
     event.respondWith(networkFirst(request));

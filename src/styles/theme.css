@@ -1,0 +1,38 @@
+/*
+  theme.css — Jetons de design du module Dressing.
+  Toutes les couleurs, typographies, rayons et espacements passent par ces variables préfixées --dr-.
+  Intégration dans l'application centrale : redéfinir ces variables (sur :root ou sur .dr-root)
+  pour aligner le module sur la palette commune, sans toucher aux composants.
+*/
+
+:root {
+  /* Palette éditoriale */
+  --dr-color-bg: #FAF9F6;          /* fond albâtre */
+  --dr-color-surface: #FFFFFF;     /* cartes */
+  --dr-color-ink: #1A1A1A;         /* texte principal, anthracite profond */
+  --dr-color-muted: #6E6B66;       /* métadonnées */
+  --dr-color-faint: #A6A29B;       /* textes tertiaires, placeholders */
+  --dr-color-line: #E5E2DC;        /* bordures fines */
+  --dr-color-line-strong: #CFCAC1;
+  --dr-color-accent: #4F5D6B;      /* accent discret : ardoise */
+  --dr-color-accent-soft: #E9ECEF;
+
+  /* États (couleurs douces, jamais agressives) */
+  --dr-color-ok: #3E5566;
+  --dr-color-ok-soft: #E8EEF2;
+  --dr-color-warn: #7A6232;
+  --dr-color-warn-soft: #F5EEDD;
+  --dr-color-bad: #8A4B45;
+  --dr-color-bad-soft: #F4E4E1;
+
+  /* Typographies */
+  --dr-font-serif: 'Cormorant Garamond', 'Times New Roman', Georgia, serif;
+  --dr-font-sans: 'Jost Variable', 'Jost', 'Helvetica Neue', Arial, sans-serif;
+
+  /* Formes et espacements */
+  --dr-radius: 2px;
+  --dr-radius-lg: 4px;
+  --dr-space-page: clamp(1rem, 4vw, 3rem);
+  --dr-shadow-soft: 0 1px 2px rgba(26, 26, 26, 0.04), 0 8px 24px rgba(26, 26, 26, 0.05);
+  --dr-nav-height: 64px;
+}

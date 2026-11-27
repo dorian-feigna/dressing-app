@@ -1,0 +1,71 @@
+@import "tailwindcss";
+@import "./theme.css";
+@import "@fontsource/cormorant-garamond/400.css";
+@import "@fontsource/cormorant-garamond/500.css";
+@import "@fontsource/cormorant-garamond/400-italic.css";
+@import "@fontsource-variable/jost/wght.css";
+
+/* Les utilitaires Tailwind lisent les variables de theme.css : bg-bg, text-ink, border-line, font-serif… */
+@theme inline {
+  --color-bg: var(--dr-color-bg);
+  --color-surface: var(--dr-color-surface);
+  --color-ink: var(--dr-color-ink);
+  --color-muted: var(--dr-color-muted);
+  --color-faint: var(--dr-color-faint);
+  --color-line: var(--dr-color-line);
+  --color-line-strong: var(--dr-color-line-strong);
+  --color-accent: var(--dr-color-accent);
+  --color-accent-soft: var(--dr-color-accent-soft);
+  --color-ok: var(--dr-color-ok);
+  --color-ok-soft: var(--dr-color-ok-soft);
+  --color-warn: var(--dr-color-warn);
+  --color-warn-soft: var(--dr-color-warn-soft);
+  --color-bad: var(--dr-color-bad);
+  --color-bad-soft: var(--dr-color-bad-soft);
+  --font-serif: var(--dr-font-serif);
+  --font-sans: var(--dr-font-sans);
+  --radius-dr: var(--dr-radius);
+  --radius-dr-lg: var(--dr-radius-lg);
+}
+
+@layer base {
+  .dr-root {
+    background: var(--dr-color-bg);
+    color: var(--dr-color-ink);
+    font-family: var(--dr-font-sans);
+    font-weight: 380;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dr-root ::selection { background: var(--dr-color-accent-soft); }
+  .dr-root input, .dr-root select, .dr-root textarea { font: inherit; color: inherit; }
+}
+
+@layer components {
+  /* Libellé éditorial : petites capitales espacées */
+  .dr-label { font-size: 0.6875rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dr-color-muted); font-weight: 450; }
+  .dr-title { font-family: var(--dr-font-serif); font-weight: 400; letter-spacing: -0.01em; line-height: 1.05; }
+  .dr-input {
+    width: 100%; background: var(--dr-color-surface); border: 1px solid var(--dr-color-line);
+    border-radius: var(--dr-radius); padding: 0.6rem 0.75rem; font-size: 0.9rem; outline: none;
+    transition: border-color .15s ease;
+  }
+  .dr-input:focus { border-color: var(--dr-color-ink); }
+  .dr-card { background: var(--dr-color-surface); border: 1px solid var(--dr-color-line); border-radius: var(--dr-radius); }
+  .dr-checker {
+    background-color: #fff;
+    background-image: linear-gradient(45deg, #f1efea 25%, transparent 25%), linear-gradient(-45deg, #f1efea 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #f1efea 75%), linear-gradient(-45deg, transparent 75%, #f1efea 75%);
+    background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  .dr-scroll-x { overflow-x: auto; scrollbar-width: none; }
+  .dr-scroll-x::-webkit-scrollbar { display: none; }
+  .dr-safe-bottom { padding-bottom: calc(var(--dr-nav-height) + env(safe-area-inset-bottom) + 1rem); }
+}
+
+/* Opacité seule : une animation de transform créerait un bloc conteneur qui piégerait les panneaux fixes (modales, caméra) */
+@keyframes dr-fade { from { opacity: 0; } to { opacity: 1; } }
+.dr-fade { animation: dr-fade .25s ease both; }
+@keyframes dr-sheet { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.dr-sheet { animation: dr-sheet .22s ease both; }
+@media (prefers-reduced-motion: reduce) { .dr-fade, .dr-sheet { animation: none; } }

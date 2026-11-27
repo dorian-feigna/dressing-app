@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-11-27T09:00:00Z",
+  "entrees": [
+    {
+      "date": "2026-11-24",
+      "statut": "porte",
+      "tenue_id": null,
+      "vetements": ["vet_002", "vet_005", "vet_009", "vet_011"],
+      "note": "Rendez-vous client"
+    },
+    {
+      "date": "2026-11-25",
+      "statut": "porte",
+      "tenue_id": "ten_001",
+      "vetements": ["vet_001", "vet_005", "vet_009", "vet_011"],
+      "note": ""
+    },
+    {
+      "date": "2026-11-26",
+      "statut": "porte",
+      "tenue_id": "ten_002",
+      "vetements": ["vet_003", "vet_006", "vet_009", "vet_012"],
+      "note": "Manteau ajouté, 4 °C le matin"
+    },
+    {
+      "date": "2026-11-29",
+      "statut": "planifie",
+      "tenue_id": "ten_002",
+      "vetements": ["vet_003", "vet_006", "vet_010", "vet_012"],
+      "note": "Brunch"
+    }
+  ]
+}

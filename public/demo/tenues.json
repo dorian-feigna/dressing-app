@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-11-27T09:00:00Z",
+  "tenues": [
+    {
+      "id": "ten_001",
+      "nom": "Bureau d'hiver",
+      "vetements": ["vet_001", "vet_005", "vet_009", "vet_011"],
+      "occasion": "Bureau",
+      "source": "manuel",
+      "justification": "Camaïeu froid-neutre : maille marine sur flanelle anthracite, manteau gris chiné pour le layering, derbies noires pour tenir le registre formel.",
+      "canvas": {
+        "ratio": "4:5",
+        "fond": "#FFFFFF",
+        "calques": [
+          { "vet_id": "vet_009", "x": 0.08, "y": 0.06, "w": 0.46, "rot": 0, "z": 1 },
+          { "vet_id": "vet_001", "x": 0.50, "y": 0.08, "w": 0.40, "rot": 0, "z": 2 },
+          { "vet_id": "vet_005", "x": 0.52, "y": 0.42, "w": 0.30, "rot": 0, "z": 3 },
+          { "vet_id": "vet_011", "x": 0.14, "y": 0.74, "w": 0.30, "rot": -6, "z": 4 }
+        ]
+      },
+      "favori": true,
+      "date_creation": "2026-11-10"
+    },
+    {
+      "id": "ten_002",
+      "nom": "Week-end automne",
+      "vetements": ["vet_003", "vet_006", "vet_010", "vet_012"],
+      "occasion": "Décontracté",
+      "source": "manuel",
+      "justification": "T-shirt écru clair sur denim brut sombre pour le contraste de valeur ; la surchemise ample est compensée par un jean droit et structuré.",
+      "canvas": {
+        "ratio": "4:5",
+        "fond": "#FFFFFF",
+        "calques": [
+          { "vet_id": "vet_010", "x": 0.06, "y": 0.06, "w": 0.46, "rot": 0, "z": 1 },
+          { "vet_id": "vet_003", "x": 0.52, "y": 0.08, "w": 0.38, "rot": 0, "z": 2 },
+          { "vet_id": "vet_006", "x": 0.54, "y": 0.42, "w": 0.28, "rot": 0, "z": 3 },
+          { "vet_id": "vet_012", "x": 0.12, "y": 0.72, "w": 0.32, "rot": 0, "z": 4 }
+        ]
+      },
+      "favori": false,
+      "date_creation": "2026-10-18"
+    }
+  ]
+}

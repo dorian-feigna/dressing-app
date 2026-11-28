@@ -3,6 +3,7 @@
 import { Suspense, lazy, useState } from 'react';
 import { CATEGORIES, COUPES, FORMALITES, MOTIFS, SAISONS, SOUS_CATEGORIES, SOUS_TONS } from '../data/schema.js';
 import { FORMES_PAR_ID, formesDe, inferForme } from '../data/formes.js';
+import { COLS, FERMETURES, LONGUEURS_PIECE, POIGNETS, detailsDe } from '../data/details3d.js';
 import { nameFromHex, undertoneFromHex } from '../lib/color.js';
 import { Button, Chip, Field, Select, Spinner } from './ui.jsx';
 
@@ -46,6 +47,18 @@ export function GarmentForm({ value, onChange, previewImageUrl }) {
       </Field>
       <Field label="Matière"><input className="dr-input" value={value.matiere} onChange={(e) => set('matiere')(e.target.value)} placeholder="Laine mérinos" /></Field>
       <Field label="Coupe"><Select value={value.coupe} onChange={set('coupe')} options={COUPES} /></Field>
+      {formes.length === 0 && value.categorie === 'Vestes & Manteaux' && (
+        <Field label="Aperçu 3D" className="col-span-2">
+          <Button variant="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Masquer' : 'Aperçu 3D'}</Button>
+          {preview && (
+            <div className="mt-3">
+              <Suspense fallback={<div className="flex h-[340px] items-center justify-center"><Spinner /></div>}>
+                <FormePreview garment={value} getImageUrl={previewImageUrl} />
+              </Suspense>
+            </div>
+          )}
+        </Field>
+      )}
       {formes.length > 0 && (
         <Field label="Forme 3D" className="col-span-2" hint={`Forme de base du vêtement sur le mannequin. Automatique : déduite de la sous-catégorie, du nom et de la coupe${auto ? ` (${auto.label})` : ''}.`}>
           <div className="flex gap-2">
@@ -62,6 +75,18 @@ export function GarmentForm({ value, onChange, previewImageUrl }) {
           )}
         </Field>
       )}
+      {(value.categorie === 'Hauts' || value.categorie === 'Vestes & Manteaux') && (() => {
+        const det = detailsDe(value);
+        const opt = (list, key) => [{ value: '', label: `Automatique — ${list.find((o) => o.value === det.auto[key])?.label || ''}` }, ...list];
+        return (
+          <>
+            <Field label="Longueur" hint="Détail de construction 3D."><Select value={value.longueur || ''} onChange={set('longueur')} options={opt(LONGUEURS_PIECE, 'longueur')} /></Field>
+            <Field label="Col"><Select value={value.col || ''} onChange={set('col')} options={opt(COLS, 'col')} /></Field>
+            <Field label="Fermeture"><Select value={value.fermeture || ''} onChange={set('fermeture')} options={opt(FERMETURES, 'fermeture')} /></Field>
+            <Field label="Poignets"><Select value={value.poignets || ''} onChange={set('poignets')} options={opt(POIGNETS, 'poignets')} /></Field>
+          </>
+        );
+      })()}
       <Field label="Formalité">
         <Select value={String(value.formalite ?? 3)} onChange={(v) => set('formalite')(Number(v))} options={FORMALITES.map((f) => ({ value: String(f.v), label: `${f.v} · ${f.label}` }))} />
       </Field>

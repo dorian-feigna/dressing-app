@@ -3,6 +3,7 @@
 
 import { DEFAULT_PROFIL, normalizeProfil } from './profile.js';
 import { validForme } from './formes.js';
+import { COLS, FERMETURES, LONGUEURS_PIECE, POIGNETS, validDetail } from './details3d.js';
 
 export const SCHEMA_VERSION = 1;
 
@@ -90,6 +91,11 @@ export function newGarment(id, extension = 'webp') {
     matiere: '',
     coupe: 'Droite',
     forme: null, // forme de base 3D (data/formes.js) ; null = déduite automatiquement
+    // Détails de construction 3D (data/details3d.js) ; '' = déduits automatiquement
+    longueur: '',
+    col: '',
+    fermeture: '',
+    poignets: '',
     saisons: [],
     formalite: 3,
     prix_achat: null,
@@ -116,6 +122,10 @@ export function sanitizeGarment(g) {
   if (!SOUS_TONS.includes(out.sous_ton)) out.sous_ton = 'neutre';
   if (!COUPES.includes(out.coupe)) out.coupe = 'Droite';
   out.forme = validForme(out.forme, out.categorie);
+  out.longueur = validDetail(LONGUEURS_PIECE, out.longueur);
+  out.col = validDetail(COLS, out.col);
+  out.fermeture = validDetail(FERMETURES, out.fermeture);
+  out.poignets = validDetail(POIGNETS, out.poignets);
   out.saisons = Array.isArray(out.saisons) ? out.saisons.filter((s) => SAISONS.includes(s)) : [];
   const f = Number(out.formalite);
   out.formalite = Number.isFinite(f) ? Math.min(5, Math.max(1, Math.round(f))) : 3;

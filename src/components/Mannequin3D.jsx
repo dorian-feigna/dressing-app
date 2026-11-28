@@ -1,7 +1,9 @@
 // Cabine d'essayage 3D (Three.js, rendu local et gratuit).
 //
-// Corps homme ou femme (three/body.js, modèles préparés hors ligne) habillé de patrons 3D de vêtements
-// (three/garments3d.js) texturés avec les photos de face et de dos. Rotation manuelle libre à 360°.
+// Corps homme ou femme (three/body.js, modèles préparés hors ligne) habillé de vêtements sculptés sur sa
+// morphologie (three/garment3DEngine.js), texturés par une tuile de tissu extraite de la photo.
+// Éclairage studio : environnement RoomEnvironment (PMREM) + lumière directionnelle douce à ombres PCF
+// adoucies. Rotation libre à 360° (OrbitControls amorti) et vues rapides Face / Profil / Dos.
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -9,10 +11,13 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BASE_H } from '../three/geometry.js';
 import { loadBody, morphBody } from '../three/body.js';
-import { buildGarment3D, disposeGroup } from '../three/garments3d.js';
+import { buildGarment3D, disposeGroup, outfitUnderEases } from '../three/garments3d.js';
 import { FINITIONS } from '../data/profile.js';
 import { loadImage } from '../lib/image.js';
 import { Button } from './ui.jsx';
+
+/** Azimut de caméra (rad) des vues rapides : face (devant, +z), profil (côté gauche du mannequin), dos. */
+const VIEWS = { face: 0, profil: Math.PI / 2, dos: Math.PI };
 
 // ------------------------------------------------------------------ composant
 export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'homme', finition = FINITIONS[0].color, pieces = [], adjustments = {}, getImageUrl, className }, ref) {
@@ -31,7 +36,7 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'hom
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -91,11 +96,34 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'hom
     ro.observe(host);
     resize();
 
+    // Vue rapide : rotation animée (ease-in-out) de l'azimut autour de la cible, distance et hauteur conservées
+    const view = { anim: null };
+    const sph = new THREE.Spherical();
+    const offset = new THREE.Vector3();
+    view.go = (theta) => {
+      offset.copy(camera.position).sub(controls.target);
+      sph.setFromVector3(offset);
+      let to = theta;
+      while (to - sph.theta > Math.PI) to -= Math.PI * 2;
+      while (to - sph.theta < -Math.PI) to += Math.PI * 2;
+      view.anim = { from: sph.theta, to, radius: sph.radius, phi: sph.phi, t0: performance.now(), dur: 650 };
+    };
+    const stepView = (now) => {
+      const a = view.anim;
+      if (!a) return;
+      const u = Math.min(1, (now - a.t0) / a.dur);
+      const e = u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+      sph.set(a.radius, a.phi, a.from + (a.to - a.from) * e);
+      camera.position.setFromSpherical(sph).add(controls.target);
+      if (u >= 1) view.anim = null;
+    };
+    controls.addEventListener('start', () => { view.anim = null; }); // l'utilisateur reprend la main
+
     let raf;
-    const loop = () => { controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
+    const loop = (now = performance.now()) => { stepView(now); controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
     loop();
 
-    three.current = { renderer, scene, camera, controls, root, body: null, garments: new THREE.Group(), imgCache: new Map() };
+    three.current = { renderer, scene, camera, controls, root, view, body: null, garments: new THREE.Group(), imgCache: new Map() };
     root.add(three.current.garments);
 
     return () => {
@@ -147,6 +175,7 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'hom
     if (!t || !t.keys) return undefined;
     (async () => {
       const groups = [];
+      const under = outfitUnderEases(pieces, adjustments); // superposition sans collision
       for (const g of pieces) {
         try {
           const [fu, bu] = await Promise.all([getImageUrl(g.image_path), g.image_dos_path ? getImageUrl(g.image_dos_path) : null]);
@@ -155,7 +184,7 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'hom
           t.imgCache.set(fu, front);
           let back = null;
           if (bu) { back = t.imgCache.get(bu) || await loadImage(bu); t.imgCache.set(bu, back); }
-          const grp = buildGarment3D(g, { front, back }, t.keys, adjustments[g.id]);
+          const grp = buildGarment3D(g, { front, back }, t.keys, adjustments[g.id], { underEaseU: under[g.id] || 0 });
           if (grp) groups.push(grp);
         } catch (e) {
           console.warn('Vêtement 3D non construit', g.id, e);
@@ -180,11 +209,20 @@ export const Mannequin3D = forwardRef(function Mannequin3D({ morpho, sexe = 'hom
       t.camera.position.set(0.35, 1.05, 4.6);
       t.controls.update();
     },
+    /** Vue rapide animée : 'face' | 'profil' | 'dos'. */
+    setView: (name) => three.current?.view.go(VIEWS[name] ?? 0),
   }), []);
 
   return (
     <div className={className} style={{ position: 'relative' }}>
       <div ref={hostRef} className="absolute inset-0" style={{ touchAction: 'none' }} />
+      {status === 'ready' && (
+        <div className="absolute right-2 top-2 flex overflow-hidden rounded-dr-md border border-line bg-surface/90 text-[11px] shadow-sm">
+          {[['face', 'Face'], ['profil', 'Profil'], ['dos', 'Dos']].map(([v, label], i) => (
+            <button key={v} type="button" className={`px-2.5 py-1.5 hover:bg-surface-2 ${i ? 'border-l border-line' : ''}`} onClick={() => three.current?.view.go(VIEWS[v])}>{label}</button>
+          ))}
+        </div>
+      )}
       {status !== 'ready' && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
           {status === 'loading' ? <span className="text-[13px] text-muted">Chargement du mannequin…</span> : (

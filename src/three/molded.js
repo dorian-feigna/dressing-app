@@ -14,9 +14,9 @@ const TAU = Math.PI * 2;
 const FRONT = Math.PI / 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
-const smooth = (t) => { const x = clamp01(t); return x * x * (3 - 2 * x); };
+export const smooth = (t) => { const x = clamp01(t); return x * x * (3 - 2 * x); };
 /** Écart angulaire signé ramené dans [−π, π]. */
-const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
+export const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
 
 // ------------------------------------------------------------------ sections
 /** Sections de yBot à yTop (inclus) prises dans une pile, modifiées par fn(sec, y). */
@@ -49,13 +49,16 @@ export const ripple = (sec, amp, count) => {
  * @param opts.amp     relief radial supplémentaire en fonction de l'angle (côtes, plis) : (θ, y) => dr
  */
 export function polarLoft(rows, { seg = 96, a0 = -FRONT, a1 = a0 + TAU, amp = null } = {}) {
-  const pos = [], idx = [];
+  const pos = [], idx = [], arc = [];
   const W = seg + 1;
+  let rSum = 0;
   for (const r of rows) {
     for (let j = 0; j <= seg; j++) {
       const a = a0 + (j / seg) * (a1 - a0);
       const rad = radiusAt(r.r, a) + (amp ? amp(a, r.y) : 0);
       pos.push(r.cx + rad * Math.cos(a), r.y, r.cz + rad * Math.sin(a));
+      arc.push(a - a0); // angle déroulé depuis la couture : base des UV à l'échelle réelle (garmentGeometryBuilder.physicalUV)
+      rSum += rad;
     }
   }
   for (let i = 0; i < rows.length - 1; i++) {
@@ -66,8 +69,10 @@ export function polarLoft(rows, { seg = 96, a0 = -FRONT, a1 = a0 + TAU, amp = nu
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('arc', new THREE.Float32BufferAttribute(arc, 1));
   g.setIndex(idx);
   g.computeVertexNormals();
+  g.userData.rRef = rSum / Math.max(1, arc.length); // rayon moyen : conversion angle → longueur d'arc
   return g;
 }
 
@@ -75,7 +80,7 @@ export function polarLoft(rows, { seg = 96, a0 = -FRONT, a1 = a0 + TAU, amp = nu
  * Bord supérieur découpé (encolure, emmanchures) : chaque sommet au-dessus de edgeY(θ) y est ramené.
  * edgeY reçoit l'angle autour de l'axe (cx = 0, cz donné).
  */
-function clampTop(geo, edgeY, cz) {
+export function clampTop(geo, edgeY, cz) {
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const lim = edgeY(Math.atan2(p.getZ(i) - cz, p.getX(i)));
@@ -87,7 +92,7 @@ function clampTop(geo, edgeY, cz) {
 }
 
 /** Abaisse une pièce (bord-côte d'encolure) selon le même profil de découpe. */
-function shiftDown(geo, dip, cz) {
+export function shiftDown(geo, dip, cz) {
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) - dip(Math.atan2(p.getZ(i) - cz, p.getX(i))));
   p.needsUpdate = true;
@@ -96,7 +101,7 @@ function shiftDown(geo, dip, cz) {
 }
 
 /** Retire les triangles situés au-dessus de edgeY(θ) (emmanchures dégagées d'un débardeur). */
-function cutAbove(geo, edgeY, cz) {
+export function cutAbove(geo, edgeY, cz) {
   const p = geo.attributes.position, idx = geo.index.array, keep = [];
   for (let t = 0; t < idx.length; t += 3) {
     let x = 0, y = 0, z = 0;
@@ -108,7 +113,7 @@ function cutAbove(geo, edgeY, cz) {
 }
 
 /** Profil d'encolure devant : creux de profondeur `depth` sur une demi-largeur angulaire `width`. */
-const neckDip = (depth, width, sharp = false) => (theta) => {
+export const neckDip = (depth, width, sharp = false) => (theta) => {
   const t = 1 - Math.abs(angDiff(theta, FRONT)) / width;
   if (t <= 0) return 0;
   return depth * (sharp ? t : smooth(t));

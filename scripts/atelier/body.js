@@ -72,8 +72,18 @@ export function headShape() {
 }
 export const earShape = (sgn = 1) => ellipse(CX + sgn * 11.9, 30.2, 2.2, 3.9);
 
-// Le corps affiché (Face et Dos) est le DÉCALQUE de l'image de référence (decal.py → decals.js) ; les formes
+// Le corps affiché (Face et Dos) est le DÉCALQUE du mannequin de référence (decal.py → decals.js) ; les formes
 // ci-dessus, recalées sur sa silhouette, servent à tailler les vêtements dessinés par l'atelier.
+
+/**
+ * Crâne nu (sous les cheveux retirés du décalque) : ovale de la tête ombré par l'atelier, contour fin.
+ * Le décalque du corps est posé par-dessus (build.mjs → overlay) : seul le haut du crâne reste visible.
+ */
+export function skullSheet(view = 'face') {
+  const S = new Sheet(`crane-${view}`);
+  S.part(intersect(headShape(), above(view === 'face' ? 31 : 42)), { mat: MAT.main, relief: 7, thr: [0.8, 0.45, 0.22] });
+  return S.finish();
+}
 
 // ------------------------------------------------------------------ cheveux et pilosité
 /** Front et volume d'une coupe ; renvoie { back, front } (planches finies). */

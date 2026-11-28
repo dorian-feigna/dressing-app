@@ -88,3 +88,37 @@ export function extendTop(sprite, toY) {
   for (let x = 0; x < sp.w; x++) if (idx[x]) idx[x] = 1;
   return { x: sp.x, y: toY, w: sp.w, h, idx: encodeRLE(idx), mat: mat.some(Boolean) ? encodeRLE(mat) : '' };
 }
+
+/**
+ * Superpose deux patrons : `top` (prioritaire) par-dessus `base`. Sert à poser le décalque du corps sur le crâne
+ * redessiné par l'atelier (là où les cheveux de la référence ont été retirés).
+ */
+export function overlay(base, top) {
+  const a = decodeSprite(base), b = decodeSprite(top);
+  const W = 160, H = 240;
+  const gi = new Uint8Array(W * H), gm = new Uint8Array(W * H);
+  for (const s of [a, b]) {
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+      const v = s.idx[y * s.w + x];
+      if (!v) continue;
+      gi[(s.y + y) * W + s.x + x] = v;
+      gm[(s.y + y) * W + s.x + x] = s.mat[y * s.w + x];
+    }
+  }
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let i = 0; i < W * H; i++) if (gi[i]) { const x = i % W, y = (i / W) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, ci = new Uint8Array(w * h), cm = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { ci[y * w + x] = gi[(y + y0) * W + x + x0]; cm[y * w + x] = gm[(y + y0) * W + x + x0]; }
+  return { x: x0, y: y0, w, h, idx: encodeRLE(ci), mat: cm.some(Boolean) ? encodeRLE(cm) : '' };
+}
+
+/**
+ * Garde les pixels d'un patron qui vérifient pred(x, y) (coordonnées de la grille). Sert à extraire la tête du
+ * corps (calque reposé devant les cols : la mâchoire et la nuque passent devant l'arrière d'un col).
+ */
+export function keep(sprite, pred) {
+  const s = decodeSprite(sprite);
+  const idx = new Uint8Array(s.idx), mat = new Uint8Array(s.mat);
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (!pred(s.x + x, s.y + y)) { idx[y * s.w + x] = 0; mat[y * s.w + x] = 0; }
+  return overlay({ x: s.x, y: s.y, w: s.w, h: s.h, idx, mat }, { x: 0, y: 0, w: 1, h: 1, idx: new Uint8Array(1), mat: new Uint8Array(1) });
+}

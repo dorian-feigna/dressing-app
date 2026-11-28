@@ -46,12 +46,11 @@ export function AvatarControls({ profil, onChange }) {
           <Select value={own.pilosite} onChange={(v) => set({ pilosite: v })} options={PILOSITES} />
         </label>
       </div>
-      {/* Visage épuré du modèle de référence (homme) : la couleur des yeux ne sert qu'à la silhouette femme */}
-      {profil.sexe === 'femme' && <label className="flex items-center justify-between text-[13px]">
+      <label className="flex items-center justify-between text-[13px]">
         <span className="text-muted">Yeux <span className="text-[11px] text-faint">({SOURCE[eff.source.yeux]})</span></span>
         <input type="color" aria-label="Couleur des yeux" value={eff.yeux} onChange={(e) => set({ yeux: e.target.value.toUpperCase() })}
           className="h-7 w-9 cursor-pointer rounded-dr border border-line bg-surface p-0.5" />
-      </label>}
+      </label>
       {hasColo && (own.carnation || own.cheveux || own.yeux) && (
         <Button variant="ghost" size="sm" onClick={() => set({ carnation: null, cheveux: null, yeux: null })}>Reprendre les couleurs de ma colorimétrie</Button>
       )}

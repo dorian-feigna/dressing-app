@@ -59,7 +59,7 @@ export const COUPES_STRUCT = [
 ];
 /** « ajustee », « Ajustée », « AJUSTEE » → « Ajustée » ; valeur inconnue → null. */
 export function coupeLabel(v) {
-  const k = String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const k = String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
   return COUPES_STRUCT.find((c) => c.value === k)?.label || null;
 }
 /** « Ajustée » → « ajustee ». */

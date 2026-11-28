@@ -1,7 +1,11 @@
-// Essayage virtuel.
-//  • Mode Mannequin (illimité, local, instantané) : figurine pixel art Face et Dos (engine/), habillée par la
+// Essayage : onglet unique qui regroupe l'essayage sur le mannequin, le Styliste IA et le Studio (planches).
+// L'avatar et la morphologie se règlent uniquement dans l'onglet Profil.
+//  • Mannequin (illimité, local, instantané) : figurine pixel art Face et Dos (engine/), habillée par la
 //    bibliothèque de patrons d'après les fiches (catégorie, forme, coupe, col, fermeture, couleur, motif) ;
-//    avatar relié à la Colorimétrie (carnation, cheveux, yeux) et réglable (coiffure, pilosité).
+//    vues Face, Dos ou Face + Dos ; ajustement d'ampleur et de longueur par pièce.
+//  • Styliste IA : tenues générées (occasion, météo, règles du styling_skill.xml, inspiration), appliquées
+//    d'un geste sur le mannequin (« Essayer »).
+//  • Studio : planches de tenues composées à la main, essayables de même.
 //  • Mode Pro (photoréaliste, 0 €) : pack prêt à l'emploi — planche PNG des pièces + photo de référence
 //    (stockée uniquement sur l'appareil) + prompt optimisé pour Gemini (abonnement Gemini Plus) ou un espace
 //    Hugging Face gratuit (IDM-VTON).
@@ -16,40 +20,67 @@ import { BoardCanvas, autoLayout, exportBoard } from '../components/BoardCanvas.
 import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { RuleBadges } from '../components/Outfit.jsx';
-import { MorphoControls, Slider } from '../components/MorphoControls.jsx';
-import { AvatarControls } from '../components/AvatarControls.jsx';
+import { Slider } from '../components/MorphoControls.jsx';
 import { PixelMannequin } from '../components/PixelMannequin.jsx';
+import { StylistView } from './StylistView.jsx';
+import { StudioView } from './StudioView.jsx';
 import { Button, Empty, IconButton, SectionTitle, Segmented, cx } from '../components/ui.jsx';
-import { IconCopy, IconDownload, IconExternal, IconImage, IconShare } from '../components/Icons.jsx';
+import { IconCopy, IconDownload, IconExternal, IconImage, IconShare, IconUser } from '../components/Icons.jsx';
 
-export function TryOnView({ params }) {
-  const { garmentsById, profil, updateProfil, getImageUrl, notify } = useDressing();
+const PANNEAUX = [
+  { value: 'mannequin', label: 'Mannequin' },
+  { value: 'styliste', label: 'Styliste IA' },
+  { value: 'studio', label: 'Studio' },
+  { value: 'pro', label: 'Photoréaliste' },
+];
+
+export function TryOnView({ params, navigate }) {
+  const { garmentsById, profil, getImageUrl, notify } = useDressing();
   const morpho = profil.morphologie;
-  const [mode, setMode] = useState('basique');
+  const [mode, setMode] = useState(() => (PANNEAUX.some((p) => p.value === params?.panneau) ? params.panneau : 'mannequin'));
   const [ids, setIds] = useState(params?.vetements || []);
+  const [studioParams, setStudioParams] = useState(params?.outfitId ? { outfitId: params.outfitId } : null);
   const [adjust, setAdjust] = useState({}); // { [id]: { ampleur, longueur } } en pixels (≈ cm)
   const [selected, setSelected] = useState(null);
   const [picker, setPicker] = useState(false);
-  const [panel, setPanel] = useState('avatar');
   const viewer = useRef(null);
   const pieces = useMemo(() => ids.map((id) => garmentsById[id]).filter(Boolean), [ids, garmentsById]);
 
+  // Navigation entrante (Calendrier → Styliste, Dressing → Essayer…) : panneau et pièces
+  useEffect(() => {
+    if (params?.vetements) { setIds(params.vetements); setMode('mannequin'); }
+    else if (PANNEAUX.some((p) => p.value === params?.panneau)) setMode(params.panneau);
+    if (params?.outfitId) setStudioParams({ outfitId: params.outfitId });
+  }, [params]);
   useEffect(() => { if (selected && !ids.includes(selected)) setSelected(null); }, [ids, selected]);
+
+  /** Navigation des panneaux intégrés : « Essayer » applique la tenue au mannequin sans quitter l'onglet. */
+  const inner = (target, p = null) => {
+    if (target === 'essayage') { if (p?.vetements) { setIds(p.vetements); setAdjust({}); } setMode('mannequin'); window.scrollTo({ top: 0 }); return; }
+    if (target === 'studio') { setStudioParams(p); setMode('studio'); return; }
+    if (target === 'styliste') { setMode('styliste'); return; }
+    navigate?.(target, p);
+  };
 
   const adj = (selected && adjust[selected]) || { ampleur: 0, longueur: 0 };
   const setAdj = (k, v) => setAdjust((a) => ({ ...a, [selected]: { ...adj, [k]: v } }));
 
   return (
     <div>
-      <SectionTitle kicker="Cabine" title="Essayage virtuel"
-        action={<Segmented value={mode} onChange={setMode} options={[{ value: 'basique', label: 'Mannequin' }, { value: 'pro', label: 'Photoréaliste' }]} />} />
+      <SectionTitle kicker="Cabine" title="Essayage"
+        action={<Segmented value={mode} onChange={setMode} options={PANNEAUX} className="dr-scroll-x max-w-full" />} />
 
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <Button variant="secondary" onClick={() => setPicker(true)}>Choisir les pièces ({pieces.length})</Button>
-        {pieces.length > 0 && <RuleBadges evaluation={evaluateOutfit(pieces, { colorimetrie: profil.colorimetrie })} />}
-      </div>
+      {mode === 'styliste' && <StylistView navigate={inner} embedded />}
+      {mode === 'studio' && <StudioView key={studioParams?.outfitId || 'nouvelle'} navigate={inner} params={studioParams} />}
 
-      {mode === 'basique' ? (
+      {(mode === 'mannequin' || mode === 'pro') && (
+        <div className="mb-6 flex flex-wrap items-center gap-3">
+          <Button variant="secondary" onClick={() => setPicker(true)}>Choisir les pièces ({pieces.length})</Button>
+          {pieces.length > 0 && <RuleBadges evaluation={evaluateOutfit(pieces, { colorimetrie: profil.colorimetrie })} />}
+        </div>
+      )}
+
+      {mode === 'mannequin' && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="relative overflow-hidden rounded-dr-xl border border-line">
             <PixelMannequin ref={viewer} pieces={pieces} profil={profil} adjustments={adjust} className="min-h-[420px]" />
@@ -80,16 +111,19 @@ export function TryOnView({ params }) {
               </div>
             )}
 
-            <div className="dr-card space-y-4 p-4">
-              <Segmented value={panel} onChange={setPanel} className="w-full justify-between" options={[{ value: 'avatar', label: 'Avatar' }, { value: 'morpho', label: 'Morphologie' }]} />
-              {panel === 'avatar' ? <AvatarControls profil={profil} onChange={updateProfil} /> : <MorphoControls profil={profil} onChange={updateProfil} />}
+            <div className="dr-card flex items-center justify-between gap-3 p-4 text-[12px] text-muted">
+              <span>Avatar, morphologie et colorimétrie se règlent dans l&apos;onglet Profil.</span>
+              <Button size="sm" variant="secondary" onClick={() => navigate?.('profil')}><IconUser size={14} /> Profil</Button>
             </div>
-            {!pieces.length && <p className="text-[12px] text-muted">Choisis des pièces pour habiller le mannequin.</p>}
+            {!pieces.length && (
+              <p className="text-[12px] text-muted">
+                Choisis des pièces, ou demande une tenue au <button type="button" className="font-medium text-accent hover:underline" onClick={() => setMode('styliste')}>Styliste IA</button>.
+              </p>
+            )}
           </div>
         </div>
-      ) : (
-        <ProMode pieces={pieces} morpho={morpho} notify={notify} garmentsById={garmentsById} getImageUrl={getImageUrl} />
       )}
+      {mode === 'pro' && <ProMode pieces={pieces} morpho={morpho} notify={notify} garmentsById={garmentsById} getImageUrl={getImageUrl} />}
 
       {picker && <GarmentPicker open initial={ids} onClose={() => setPicker(false)} onConfirm={setIds} title="Pièces à essayer" />}
     </div>

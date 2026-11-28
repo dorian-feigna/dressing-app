@@ -24,7 +24,7 @@ const STEP_LABEL = {
 
 export function AddGarmentView({ navigate, params }) {
   const { settings, addGarment, nextGarmentId, notify } = useDressing();
-  const [step, setStep] = useState(params?.lien ? 'lien' : 'source');
+  const [step, setStep] = useState(params?.lien ? 'lien' : params?.scan ? 'camera' : 'source'); // scan : viseur direct
   const [removeBg, setRemoveBg] = useState(true);
   const [progress, setProgress] = useState({ step: 'detourage', ratio: 0 });
   const [result, setResult] = useState(null); // { blob, url, hex, ext, width, height, source, mask }
@@ -50,28 +50,36 @@ export function AddGarmentView({ navigate, params }) {
   }
 
   /**
+   * Détourage local et analyse IA lancés EN PARALLÈLE (Promise.allSettled) : l'IA reçoit tout de suite une copie
+   * 512 px de la photo brute au lieu d'attendre la fin du détourage (plusieurs secondes sur mobile).
+   * La fiche s'affiche dès que le détourage est prêt ; si l'IA répond avant, son résultat est gardé de côté
+   * puis fusionné (les champs saisis à la main ou lus sur la boutique restent prioritaires).
    * @param imported import depuis un lien : { fields (valeurs de la boutique), touched (protégés de l'IA), back }
    */
   async function handleFile(file, imported = null) {
     if (!file) return;
     setStep('processing');
     setProgress({ step: removeBg ? 'detourage' : 'finition', ratio: 0 });
-    try {
-      const img = settings.images;
-      const out = await processGarmentPhoto(file, {
-        removeBg, model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure,
-        onProgress: setProgress,
-      });
+    aiPatchRef.current = null;
+    const protectedFields = new Set(imported?.touched || []);
+    touchedRef.current = protectedFields;
+    setTouched(protectedFields);
+    const img = settings.images;
+    const processing = processGarmentPhoto(file, {
+      removeBg, model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure,
+      onProgress: setProgress,
+    }).then((out) => {
       setResultFrom(out);
       const initial = { ...newGarment('vet_tmp', out.ext), code_hex: out.hex, couleur_principale: nameFromHex(out.hex), sous_ton: undertoneFromHex(out.hex), date_ajout: todayISO(), ...(imported?.fields || {}) };
-      setDraft(initial);
-      setTouched(new Set(imported?.touched || []));
-      touchedRef.current = new Set(imported?.touched || []);
+      setDraft(withAI(initial, aiPatchRef.current));
       if (imported?.back) handleBack(imported.back);
       setStep('form');
-      if (isAIReady(settings) && settings.gemini.autoAnalyze) runAnalysis(out.blob);
-    } catch (e) {
-      notify(`Traitement impossible : ${e.message}`, 'error');
+      return out;
+    });
+    const analysis = isAIReady(settings) && settings.gemini.autoAnalyze ? runAnalysis(file) : Promise.resolve();
+    const [done] = await Promise.allSettled([processing, analysis]);
+    if (done.status === 'rejected') {
+      notify(`Traitement impossible : ${done.reason?.message || done.reason}`, 'error');
       setStep('source');
     }
   }
@@ -91,13 +99,20 @@ export function AddGarmentView({ navigate, params }) {
     }
   }
 
+  /** Fusionne le résultat de l'IA dans une fiche, sans toucher aux champs protégés. */
+  function withAI(d, patch) {
+    if (!d || !patch) return d;
+    return { ...d, ...Object.fromEntries(Object.entries(patch).filter(([k]) => !touchedRef.current.has(k))) };
+  }
+
   async function runAnalysis(blob) {
     setAi({ running: true, message: '', failed: false });
     try {
+      const t0 = performance.now();
       const { patch, model } = await analyzeGarment(settings, blob, { onStatus: (m) => setAi((a) => ({ ...a, message: m })) });
-      // Les champs déjà modifiés à la main sont conservés
-      setDraft((d) => ({ ...d, ...Object.fromEntries(Object.entries(patch).filter(([k]) => !touchedRef.current.has(k))) }));
-      setAi({ running: false, message: `Fiche remplie par ${model}.`, failed: false });
+      aiPatchRef.current = patch; // si la fiche n'est pas encore affichée, fusion à la fin du détourage
+      setDraft((d) => withAI(d, patch));
+      setAi({ running: false, message: `Fiche remplie par ${model} en ${((performance.now() - t0) / 1000).toFixed(1)} s.`, failed: false });
     } catch (e) {
       setAi({ running: false, message: e.message, failed: true });
     }
@@ -105,6 +120,7 @@ export function AddGarmentView({ navigate, params }) {
 
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
+  const aiPatchRef = useRef(null); // résultat IA arrivé avant la fin du détourage
   function onFormChange(next) {
     const changed = Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(draft[k]));
     setTouched((t) => new Set([...t, ...changed]));

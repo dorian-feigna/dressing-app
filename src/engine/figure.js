@@ -45,7 +45,7 @@ export function renderFigure({ view = 'face', sexe = 'homme', morpho = {}, avata
   const img = createImage();
   groundShadow(img);
   const hair = spritesOf('cheveux');
-  const coupe = avatar.coupe || 'court';
+  const coupe = avatar.coupe || 'nu'; // « nu » : crâne nu, comme le modèle de référence
   const hairPaint = { main: avatar.cheveux, kind: 'hair' };
 
   // Cheveux arrière, corps

@@ -3,3 +3,4 @@ dist/
 .DS_Store
 *.local
 src/engine/sprites/
+scripts/atelier/decals-apercu.png

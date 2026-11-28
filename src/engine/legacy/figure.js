@@ -44,10 +44,10 @@ export function renderFigure({ view = 'face', sexe = 'homme', morpho = {}, avata
     eyes: rampFrom(avatar.yeux, { kind: 'hair' }),
   };
   const anat = { ramps, hex: avatar.carnation };
-  const hair = hairLayers(F, view, avatar);
-  blit(img, hair.back, anat);
+  const hair = avatar.coupe === 'nu' ? null : hairLayers(F, view, avatar); // crâne nu : aucun calque de cheveux
+  if (hair) blit(img, hair.back, anat);
   blit(img, bodyLayer(F, view), anat);
-  blit(img, hair.front, anat);
+  if (hair) blit(img, hair.front, anat);
 
   // Pièces triées par couche ; un costume se dessine en deux temps (pantalon couche 5, veste couche 9)
   const items = [];

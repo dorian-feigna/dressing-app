@@ -24,6 +24,7 @@ export const CHEVEUX_COULEURS = [
 ];
 
 export const COUPES_CHEVEUX = [
+  { value: 'nu', label: 'Crâne nu (référence)' },
   { value: 'rase', label: 'Rasés' },
   { value: 'court', label: 'Courts' },
   { value: 'boucle', label: 'Bouclés courts' },
@@ -78,7 +79,7 @@ export function avatarEffectif(profil) {
   const [yeux, sYeux] = pick(a.yeux, c.yeux, '#4A3A2E');
   return {
     carnation, cheveux, yeux,
-    coupe: a.coupe || (profil?.sexe === 'femme' ? 'long' : 'court'),
+    coupe: a.coupe || (profil?.sexe === 'femme' ? 'long' : 'nu'),
     pilosite: a.pilosite,
     warmth: warmthOf(c),
     source: { carnation: sCarn, cheveux: sChev, yeux: sYeux },

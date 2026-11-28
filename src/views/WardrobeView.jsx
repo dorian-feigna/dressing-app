@@ -6,6 +6,7 @@ import { useDressing } from '../data/DressingStore.jsx';
 import { CATEGORIES, COUPES, FORMALITES, SAISONS, SOUS_TONS, sanitizeGarment } from '../data/schema.js';
 import { daysBetween, formatDateShort, formatEUR, formatNumber, todayISO } from '../lib/format.js';
 import { normalize } from '../lib/color.js';
+import { FERMETURES, OURLETS, TYPES_COL, detailsDe, ourletBas } from '../data/details3d.js';
 import { analyzeGarment } from '../services/ai.js';
 import { processGarmentPhoto } from '../services/backgroundRemoval.js';
 import { isAIReady } from '../services/settings.js';
@@ -13,7 +14,7 @@ import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
-import { IconArchive, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash } from '../components/Icons.jsx';
+import { IconArchive, IconCamera, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash } from '../components/Icons.jsx';
 import { CareSection, LaundrySheet } from '../components/Laundry.jsx';
 import { estAuSale } from '../services/laundry.js';
 import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from '../services/colorimetry.js';
@@ -27,7 +28,8 @@ const SORTS = [
   { value: 'nom', label: 'Nom (A→Z)' },
 ];
 
-const EMPTY_FILTERS = { couleur: '', saison: '', sous_ton: '', coupe: '', formalite: '', statut: 'actifs', lavage: '' };
+const EMPTY_FILTERS = { couleur: '', saison: '', sous_ton: '', coupe: '', formalite: '', statut: 'actifs', lavage: '', type_col: '', ourlet: '', fermeture: '' };
+const HAUT_DU_CORPS = (g) => g.categorie === 'Hauts' || g.categorie === 'Vestes & Manteaux';
 
 export function WardrobeView({ navigate }) {
   const { garments, settings, analysis, analyzePending } = useDressing();
@@ -60,6 +62,13 @@ export function WardrobeView({ navigate }) {
       if (filters.sous_ton && g.sous_ton !== filters.sous_ton) return false;
       if (filters.coupe && g.coupe !== filters.coupe) return false;
       if (filters.formalite && String(g.formalite) !== filters.formalite) return false;
+      // Attributs structurels : valeur saisie ou déduite (détails effectifs, comme sur le mannequin)
+      if (filters.type_col && !(HAUT_DU_CORPS(g) && detailsDe(g).type_col === filters.type_col)) return false;
+      if (filters.fermeture && !(HAUT_DU_CORPS(g) && detailsDe(g).fermeture === filters.fermeture)) return false;
+      if (filters.ourlet) {
+        const o = HAUT_DU_CORPS(g) ? detailsDe(g).ourlet : g.categorie === 'Bas' ? ourletBas(g) : '';
+        if (o !== filters.ourlet) return false;
+      }
       if (filters.lavage === 'propres' && estAuSale(g)) return false;
       if (filters.lavage === 'sale' && !estAuSale(g)) return false;
       if (nq && !normalize(`${g.nom} ${g.sous_categorie} ${g.couleur_principale} ${g.matiere} ${g.motif}`).includes(nq)) return false;
@@ -85,6 +94,12 @@ export function WardrobeView({ navigate }) {
       <SectionTitle
         kicker={`${formatNumber(garments.filter((g) => !g.archive).length)} pièces`}
         title="Dressing"
+        action={(
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => navigate('ajouter', { scan: true })}><IconCamera size={16} /> Scanner</Button>
+            <Button onClick={() => navigate('ajouter')}><IconPlus size={16} /> Ajouter</Button>
+          </div>
+        )}
       />
 
       {pendingAnalysis > 0 && (
@@ -139,6 +154,9 @@ export function WardrobeView({ navigate }) {
             <div className="flex flex-wrap gap-1.5">{SOUS_TONS.map((s) => <Chip key={s} active={filters.sous_ton === s} onClick={() => set('sous_ton')(s)}>{s}</Chip>)}</div>
           </div>
           <Field label="Coupe"><Select value={filters.coupe} onChange={(v) => setFilters((f) => ({ ...f, coupe: v }))} options={COUPES} placeholder="Toutes" /></Field>
+          <Field label="Type de col"><Select value={filters.type_col} onChange={(v) => setFilters((f) => ({ ...f, type_col: v }))} options={TYPES_COL} placeholder="Tous" /></Field>
+          <Field label="Ourlet"><Select value={filters.ourlet} onChange={(v) => setFilters((f) => ({ ...f, ourlet: v }))} options={OURLETS} placeholder="Tous" /></Field>
+          <Field label="Fermeture"><Select value={filters.fermeture} onChange={(v) => setFilters((f) => ({ ...f, fermeture: v }))} options={FERMETURES} placeholder="Toutes" /></Field>
           <Field label="Formalité"><Select value={filters.formalite} onChange={(v) => setFilters((f) => ({ ...f, formalite: v }))} options={FORMALITES.map((f) => ({ value: String(f.v), label: `${f.v} · ${f.label}` }))} placeholder="Toutes" /></Field>
           <Field label="Lavage"><Select value={filters.lavage} onChange={(v) => setFilters((f) => ({ ...f, lavage: v }))} options={[{ value: 'propres', label: 'Propres (disponibles)' }, { value: 'sale', label: 'Au sale' }]} placeholder="Toutes" /></Field>
           <Field label="Statut"><Select value={filters.statut} onChange={(v) => setFilters((f) => ({ ...f, statut: v }))} options={[{ value: 'actifs', label: 'Actives' }, { value: 'archives', label: 'Archivées' }, { value: 'tous', label: 'Toutes' }]} /></Field>
@@ -247,7 +265,7 @@ function GarmentDetail({ id, onClose }) {
       const img = settings.images;
       const out = await processGarmentPhoto(file, { model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure });
       await setBackImage(garment, out.blob, out.ext);
-      notify('Photo du dos enregistrée : le vêtement 3D l\u2019utilise désormais.');
+      notify('Photo du dos enregistrée : le vêtement 3D l’utilise désormais.');
     } catch (e) {
       notify(`Photo du dos non traitée : ${e.message}`, 'error');
     } finally {

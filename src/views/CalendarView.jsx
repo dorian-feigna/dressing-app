@@ -1,23 +1,40 @@
-// Calendrier mensuel : tenue du jour, planification, journal (journal_tenues.json).
+// Calendrier compact « écran fixe » : la page tient dans la hauteur visible, sans défilement vertical.
+// Vues Mois / Semaine / 3 jours, météo Open-Meteo (gratuite, sans clé) par géolocalisation ou ville choisie,
+// tenue planifiée ou portée sur chaque créneau (journal_tenues.json).
 // Passer une entrée au statut « porté » incrémente nb_ports et met à jour dernier_port des pièces.
+//
+// Découpage (CSS) : la racine .dr-fit-screen a une hauteur calculée (100dvh − en-tête − barre d'onglets mobile)
+// et se partage en deux rangées flex : barre d'outils (hauteur naturelle, shrink-0) + grille (flex-1, min-h-0).
+// La grille utilise des pistes fractionnaires : Mois = 7 colonnes × n semaines (repeat(n, minmax(0, 1fr))),
+// Semaine = 7 colonnes × 1 rangée, 3 jours = 3 colonnes × 1 rangée. Chaque case a overflow-hidden : son contenu
+// (vignettes de la tenue) se réduit à la place disponible au lieu d'allonger la page.
 
 import { useMemo, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
-import { formatDateLong, formatMonth, todayISO } from '../lib/format.js';
+import { addDays, formatDateLong, formatMonth, parseISO, todayISO } from '../lib/format.js';
 import { evaluateOutfit } from '../services/stylingRules.js';
 import { weatherLabel } from '../services/weather.js';
 import { useWeather } from '../components/useWeather.js';
+import { CityPicker } from '../components/CityPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { OutfitCollage, RuleBadges } from '../components/Outfit.jsx';
-import { Button, Chip, Field, IconButton, SectionTitle, Sheet, cx } from '../components/ui.jsx';
-import { IconChevronLeft, IconChevronRight, IconSparkle } from '../components/Icons.jsx';
+import { WeatherGlyph } from '../components/WeatherGlyph.jsx';
+import { Button, Chip, Field, IconButton, Segmented, Sheet, cx } from '../components/ui.jsx';
+import { IconChevronLeft, IconChevronRight, IconLocation, IconPlus } from '../components/Icons.jsx';
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+const MODES = [{ value: 'mois', label: 'Mois' }, { value: 'semaine', label: 'Semaine' }, { value: '3j', label: '3 jours' }];
+const dfDay = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' });
+const dfRange = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 
-function monthGrid(year, month) {
+/** Lundi de la semaine d'une date ISO. */
+const mondayOf = (iso) => addDays(iso, -((parseISO(iso).getDay() + 6) % 7));
+
+/** Cases du mois (null = hors mois), complétées à des semaines entières. */
+function monthCells(year, month) {
   const first = new Date(year, month, 1);
-  const offset = (first.getDay() + 6) % 7; // lundi = 0
+  const offset = (first.getDay() + 6) % 7;
   const days = new Date(year, month + 1, 0).getDate();
   const cells = [];
   for (let i = 0; i < offset; i++) cells.push(null);
@@ -26,84 +43,120 @@ function monthGrid(year, month) {
   return cells;
 }
 
-export function CalendarView({ navigate }) {
+export function CalendarView() {
   const { entries, garmentsById } = useDressing();
   const weather = useWeather();
   const today = todayISO();
-  const [cursor, setCursor] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const [mode, setMode] = useState(() => (window.matchMedia?.('(max-width: 640px)').matches ? '3j' : 'semaine'));
+  const [anchor, setAnchor] = useState(today); // date de référence de la période affichée
   const [openDate, setOpenDate] = useState(null);
+  const [cityPicker, setCityPicker] = useState(false);
 
   const byDate = useMemo(() => Object.fromEntries(entries.map((e) => [e.date, e])), [entries]);
-  const cells = monthGrid(cursor.y, cursor.m);
-  const prefix = `${cursor.y}-${String(cursor.m + 1).padStart(2, '0')}`;
-  const monthEntries = entries.filter((e) => e.date.startsWith(prefix) && e.statut === 'porte');
-  const distinct = new Set(monthEntries.flatMap((e) => e.vetements)).size;
-  const todayEntry = byDate[today];
-  const shift = (n) => setCursor(({ y, m }) => { const d = new Date(y, m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const forecast = useMemo(() => Object.fromEntries((weather.meteo?.jours || []).map((j) => [j.date, j])), [weather.meteo]);
+
+  // Période affichée
+  const a = parseISO(anchor);
+  let days, title;
+  if (mode === 'mois') {
+    days = monthCells(a.getFullYear(), a.getMonth());
+    title = formatMonth(new Date(a.getFullYear(), a.getMonth(), 1));
+  } else {
+    const start = mode === 'semaine' ? mondayOf(anchor) : anchor;
+    const n = mode === 'semaine' ? 7 : 3;
+    days = Array.from({ length: n }, (_, i) => addDays(start, i));
+    title = `${dfRange.format(parseISO(days[0]))} – ${dfRange.format(parseISO(days[n - 1]))}`;
+  }
+  const shift = (dir) => {
+    if (mode === 'mois') { const d = new Date(a.getFullYear(), a.getMonth() + dir, 1); setAnchor(todayISO(d)); }
+    else setAnchor(addDays(anchor, dir * (mode === 'semaine' ? 7 : 3)));
+  };
+  const cols = mode === '3j' ? 3 : 7;
+  const rows = mode === 'mois' ? days.length / 7 : 1;
+  const now = weather.meteo?.actuel;
 
   return (
-    <div>
-      <SectionTitle kicker="Journal" title="Calendrier" />
-
-      {/* Tenue du jour */}
-      <div className="dr-card mb-10 grid overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-        <div className="border-b border-line md:border-b-0 md:border-r">
-          {todayEntry?.vetements?.length
-            ? <OutfitCollage garments={todayEntry.vetements.map((id) => garmentsById[id]).filter(Boolean)} />
-            : <div className="flex aspect-[4/3] items-center justify-center bg-bg text-[13px] text-faint">Aucune tenue notée</div>}
+    <div className="dr-fit-screen gap-3">
+      {/* Barre d'outils : période, navigation, vue, météo */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex items-center">
+          <IconButton label="Période précédente" onClick={() => shift(-1)}><IconChevronLeft size={18} /></IconButton>
+          <h1 className="dr-title min-w-[8.5rem] text-center text-[16px] capitalize sm:min-w-[11rem] sm:text-[19px]">{title}</h1>
+          <IconButton label="Période suivante" onClick={() => shift(1)}><IconChevronRight size={18} /></IconButton>
         </div>
-        <div className="flex flex-col justify-between gap-6 p-6">
-          <div>
-            <div className="dr-label mb-2">Tenue du jour · {formatDateLong(today)}</div>
-            <p className="dr-title text-[22px]">{todayEntry ? (todayEntry.statut === 'porte' ? 'Portée aujourd’hui' : 'Planifiée') : 'Rien de noté pour l’instant'}</p>
-            {todayEntry?.note && <p className="mt-2 text-[13px] text-muted">{todayEntry.note}</p>}
+        <Button size="sm" variant="ghost" onClick={() => setAnchor(today)}>Aujourd’hui</Button>
+        <Segmented value={mode} onChange={setMode} options={MODES} />
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-[12px] sm:flex-none">
+          {weather.loading ? <span className="text-muted">Météo…</span> : now ? (
+            <span className="flex min-w-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1" title={`${now.libelle} · ressenti ${Math.round(now.ressenti)}°`}>
+              <WeatherGlyph code={now.code_meteo} size={15} />
+              <span className="font-semibold tabular-nums">{Math.round(now.temperature)}°</span>
+              <span className="truncate text-muted">{weather.meteo.lieu}</span>
+            </span>
+          ) : <span className="hidden min-w-0 truncate text-muted sm:inline" title={weather.error || ''}>{weather.error ? 'Météo : choisis une ville' : 'Météo indisponible'}</span>}
+          <IconButton label="Météo de ma position" onClick={weather.useGeolocation}><IconLocation size={16} /></IconButton>
+          <Button size="sm" variant="secondary" onClick={() => setCityPicker(true)}>Ville</Button>
+          <Button size="sm" onClick={() => setOpenDate(today)} aria-label="Noter la tenue du jour"><IconPlus size={14} /><span className="hidden sm:inline"> Tenue du jour</span></Button>
+        </div>
+      </div>
+
+      {/* Grille : remplit toute la hauteur restante */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-dr-lg border border-line bg-surface shadow-[var(--dr-shadow-1)]">
+        {mode === 'mois' && (
+          <div className="grid shrink-0 grid-cols-7 border-b border-line">
+            {WEEKDAYS.map((d) => <div key={d} className="dr-label py-1.5 text-center">{d}</div>)}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setOpenDate(today)}>{todayEntry ? 'Modifier' : 'Noter ma tenue'}</Button>
-            <Button variant="secondary" onClick={() => navigate('styliste')}><IconSparkle size={15} /> Suggestions</Button>
-          </div>
+        )}
+        <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+          {days.map((iso, i) => (iso
+            ? <DayCell key={iso} iso={iso} today={today} entry={byDate[iso]} forecast={forecast[iso]} garmentsById={garmentsById}
+                large={mode !== 'mois'} last={(i + 1) % cols === 0} onOpen={() => setOpenDate(iso)} />
+            : <div key={`x${i}`} className={cx('border-b border-r border-line bg-bg', (i + 1) % cols === 0 && 'border-r-0')} />))}
         </div>
       </div>
-
-      {/* Mois */}
-      <div className="mb-4 flex items-center justify-between">
-        <div className="flex items-center gap-1">
-          <IconButton label="Mois précédent" onClick={() => shift(-1)}><IconChevronLeft /></IconButton>
-          <h3 className="dr-title w-52 text-center text-[20px] capitalize">{formatMonth(new Date(cursor.y, cursor.m, 1))}</h3>
-          <IconButton label="Mois suivant" onClick={() => shift(1)}><IconChevronRight /></IconButton>
-        </div>
-        <p className="hidden text-[12px] text-muted sm:block">{monthEntries.length} jour(s) notés · {distinct} pièce(s) distinctes</p>
-      </div>
-
-      <div className="grid grid-cols-7 overflow-hidden rounded-dr-lg border border-line bg-surface shadow-[var(--dr-shadow-1)] [&>*:nth-child(7n)]:border-r-0">
-        {WEEKDAYS.map((d) => <div key={d} className="dr-label border-b border-r border-line py-2 text-center">{d}</div>)}
-        {cells.map((iso, i) => {
-          if (!iso) return <div key={`x${i}`} className="aspect-square border-b border-r border-line bg-bg sm:aspect-[4/5]" />;
-          const e = byDate[iso];
-          const thumbs = (e?.vetements || []).map((id) => garmentsById[id]).filter(Boolean).slice(0, 4);
-          return (
-            <button key={iso} type="button" onClick={() => setOpenDate(iso)}
-              className="relative flex aspect-square flex-col border-b border-r border-line p-1 text-left transition-colors hover:bg-surface-2 sm:aspect-[4/5] sm:p-2">
-              <span className="flex items-center gap-1 text-[11px] sm:text-[12px]">
-                <span className={cx('flex h-5 min-w-5 items-center justify-center rounded-full px-1 tabular-nums', iso === today ? 'bg-ink font-semibold text-surface' : 'text-muted')}>{Number(iso.slice(8))}</span>
-                {e && <span className={cx('h-1.5 w-1.5 rounded-full', e.statut === 'porte' ? 'bg-ink' : 'border border-ink')} />}
-              </span>
-              {thumbs.length > 0 && (
-                <div className="mt-auto grid grid-cols-2 gap-0.5">
-                  {thumbs.map((g) => <GarmentImage key={g.id} garment={g} className="aspect-square" />)}
-                </div>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      <p className="mt-3 flex gap-4 text-[12px] text-muted">
+      <p className="flex shrink-0 gap-4 text-[11px] text-muted">
         <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-ink" /> Portée</span>
         <span className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full border border-ink" /> Planifiée</span>
+        <span className="hidden sm:inline">Prévisions Open-Meteo sur 16 jours</span>
       </p>
 
-      {openDate && <DaySheet key={openDate} date={openDate} entry={byDate[openDate]} forecast={weather.meteo?.jours?.find((j) => j.date === openDate)} onClose={() => setOpenDate(null)} />}
+      {openDate && <DaySheet key={openDate} date={openDate} entry={byDate[openDate]} forecast={forecast[openDate]} onClose={() => setOpenDate(null)} />}
+      {cityPicker && <CityPicker open onClose={() => setCityPicker(false)} onPick={weather.chooseCity} />}
     </div>
+  );
+}
+
+/** Case d'un jour : date, météo prévue, statut, tenue (vignettes réduites à la place disponible). */
+function DayCell({ iso, today, entry, forecast, garmentsById, large, last, onOpen }) {
+  const items = (entry?.vetements || []).map((id) => garmentsById[id]).filter(Boolean);
+  const isToday = iso === today;
+  return (
+    <button type="button" onClick={onOpen}
+      className={cx('flex min-h-0 min-w-0 flex-col overflow-hidden border-b border-r border-line p-1 text-left transition-colors hover:bg-surface-2 sm:p-1.5', last && 'border-r-0', iso < today && 'bg-bg/40')}>
+      <span className="flex shrink-0 items-center gap-1 text-[11px]">
+        <span className={cx('flex h-5 min-w-5 items-center justify-center rounded-full px-1 tabular-nums', isToday ? 'bg-ink font-semibold text-surface' : 'text-muted')}>
+          {large ? dfDay.format(parseISO(iso)) : Number(iso.slice(8))}
+        </span>
+        {entry && <span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', entry.statut === 'porte' ? 'bg-ink' : 'border border-ink')} />}
+        {forecast && (
+          <span className="ml-auto flex items-center gap-0.5 text-muted" title={weatherLabel(forecast.code)}>
+            <WeatherGlyph code={forecast.code} size={large ? 15 : 12} />
+            <span className="hidden tabular-nums sm:inline">{Math.round(forecast.tmax)}°</span>
+          </span>
+        )}
+      </span>
+      {large && forecast && (
+        <span className="mt-0.5 shrink-0 truncate text-[11px] text-muted">
+          {Math.round(forecast.tmin)}° / {Math.round(forecast.tmax)}° · pluie {forecast.pluie_proba ?? '—'} %
+        </span>
+      )}
+      {items.length > 0 && (
+        <span className={cx('mt-1 grid min-h-0 flex-1 gap-0.5', large ? 'grid-cols-2 content-start' : 'grid-cols-2')}>
+          {items.slice(0, large ? 6 : 4).map((g) => <GarmentImage key={g.id} garment={g} className="aspect-square min-h-0" />)}
+        </span>
+      )}
+      {large && entry?.note && <span className="mt-1 shrink-0 truncate text-[11px] text-faint">{entry.note}</span>}
+    </button>
   );
 }
 

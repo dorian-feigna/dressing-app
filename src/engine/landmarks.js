@@ -1,8 +1,9 @@
 // Repères anatomiques de la figurine homme (grille haute définition 160 × 240 pixels logiques).
 //
 // Source unique partagée par l'atelier (scripts/atelier : dessin des patrons) et le moteur d'exécution
-// (src/engine : rentré de chemise, morphologie). Mesurés sur l'image de référence « Modèle éditorial &
-// minimaliste » : figure de 214 px du crâne au sol, tête ≈ 1/7,4 de la hauteur, 1 px ≈ 0,83 cm pour 1,78 m.
+// (src/engine : rentré de chemise, morphologie, masquages). Mesurés sur le mannequin de référence (« Mannequin
+// par défaut, 183 cm, élancé & sportif ») : figure de 214 px du crâne au sol, tête ≈ 1/7,4 de la hauteur,
+// 1 px ≈ 0,85 cm. Silhouette identique à ±1 px à l'ancienne référence, sauf la ligne des trapèzes (plus tombante).
 // Repère : x = 80 au milieu du corps, y vers le bas, sol à y = 228. Côté +1 = droite de l'image.
 
 export const W = 160;
@@ -11,8 +12,8 @@ export const CX = 80;
 
 export const Y = {
   headTop: 14,    // sommet du crâne
-  browY: 27,      // arcade sourcilière
-  eyeY: 29,       // ligne des yeux (≈ milieu de la tête)
+  browY: 28,      // sourcils
+  eyeY: 31,       // ligne des yeux (iris)
   noseY: 34,      // base du nez
   mouthY: 38,     // bouche
   chin: 43,       // menton (tête = 29 px)

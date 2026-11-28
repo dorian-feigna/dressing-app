@@ -6,7 +6,7 @@
 // et décide de l'ordre des couches et des retouches à l'exécution (rentré, longueur, ampleur).
 
 import { FORMES_PAR_ID, formeDe } from '../data/formes.js';
-import { detailsDe } from '../data/details3d.js';
+import { coupeLabel, detailsDe, ourletBas } from '../data/details3d.js';
 import { fabricLike } from './fabric.js';
 import { Y } from './landmarks.js';
 
@@ -30,40 +30,59 @@ export async function loadSpriteFiles(files) {
 }
 
 // ------------------------------------------------------------------ correspondance fiche → patron
+// Attributs structurels (data/details3d.js) → patron :
+//   type_col   col_chemise → chemise / polo / surchemise / revers · col_montant → camionneur, roulé, blouson ·
+//              col_rond, col_v → t-shirt, pull · capuche → hoodie, veste à capuche, parka · sans_col → débardeur
+//   ourlet     droit → chemise-droite, jogging-droit · arrondi → chemise (pans) · bord_cote → pull, sweat,
+//              blouson, jogging (bas de jambe resserré)
+//   fermeture  demi_zip → pull camionneur · zip (haut à capuche) → veste à capuche · boutons (maille) → cardigan ·
+//              ouverte → déclinaison « -ouvert » (devant fendu, la couche du dessous apparaît)
+//   coupe      Ajustée / Droite / Ample / Oversize → aisance du patron (clé `${vue}|${coupe}`)
+const OPENABLE = new Set(['blazer', 'manteau', 'surchemise', 'blouson', 'veste-capuche', 'parka', 'doudoune', 'cardigan']);
+const opened = (key, det) => (det.fermeture === 'ouverte' && OPENABLE.has(key) ? `${key}-ouvert` : key);
 const low = (g) => `${g?.sous_categorie || ''} ${g?.nom || ''}`.toLowerCase();
 
-/** Patron d'un haut (catégorie Hauts) : forme du catalogue, corrigée par les détails saisis (col). */
+/** Patron d'un haut (catégorie Hauts) : forme du catalogue, corrigée par les attributs structurels. */
 function topKeyOfHaut(g) {
   const f = formeDe(g) || 'tshirt';
   const det = detailsDe(g);
   const knit = /^pull|cardigan/.test(f);
   let key = f.startsWith('chemise') ? 'chemise' : f;
   switch (det.col) {
-    case 'capuche': key = 'hoodie'; break;
+    case 'capuche': key = det.fermeture === 'zip' ? 'veste-capuche' : 'hoodie'; break;
     case 'roule': key = 'pull-roule'; break;
     case 'montant': key = 'pull-camionneur'; break;
     case 'chemise': if (!key.startsWith('chemise')) key = 'chemise'; break;
     case 'polo': key = 'polo'; break;
     case 'v': if (key === 'tshirt') key = 'tshirt-v'; else if (key === 'pull-rond' || (knit && key !== 'cardigan')) key = 'pull-v'; break;
     case 'rond': if (key === 'tshirt-v') key = 'tshirt'; else if (key === 'pull-v') key = 'pull-rond'; break;
+    case 'aucun': key = 'debardeur'; break;
     default:
   }
-  return key;
+  if (det.fermeture === 'demi_zip' && /^(pull|sweat)/.test(key)) key = 'pull-camionneur';
+  if (det.fermeture === 'boutons' && knit && key !== 'polo') key = 'cardigan';
+  if (key === 'chemise' && det.ourlet === 'droit') key = 'chemise-droite';
+  if (key === 'tshirt' && det.ourlet === 'bord_cote' && FORMES_PAR_ID[f]?.manches === 'longues') key = 'sweat';
+  return opened(key, det);
 }
 
-/** Patron d'une veste ou d'un manteau : sous-catégorie, puis détails (col, longueur). */
+/** Patron d'une veste ou d'un manteau : sous-catégorie, puis attributs structurels (col, ourlet, fermeture). */
 function topKeyOfVeste(g) {
-  const s = low(g);
   const det = detailsDe(g);
+  return opened(vesteBase(g, det), det);
+}
+function vesteBase(g, det) {
+  const s = low(g);
   if (/doudoune|puffer|matelass/.test(s)) return 'doudoune';
   if (/parka|anorak/.test(s)) return 'parka';
   if (/manteau|caban|pardessus|trench|duffle/.test(s)) return 'manteau';
   if (/blazer|veston|costume|tailleur/.test(s)) return det.longueur === 'longue' ? 'manteau' : 'blazer';
-  if (/surchemise|chemise|jean|denim|workwear|sherpa/.test(s)) return 'surchemise';
+  if (/surchemise|chemise|jean|denim|workwear|sherpa/.test(s)) return det.ourlet === 'bord_cote' ? 'blouson' : 'surchemise';
   if (/capuche|hood/.test(s) || det.col === 'capuche') return det.longueur === 'longue' ? 'parka' : 'veste-capuche';
   if (/blouson|bomber|teddy|harrington|aviateur|perfecto|cuir|coach/.test(s)) return 'blouson';
   if (det.col === 'revers') return det.longueur === 'longue' ? 'manteau' : 'blazer';
-  if (det.col === 'chemise') return 'surchemise';
+  if (det.col === 'chemise') return det.ourlet === 'bord_cote' ? 'blouson' : 'surchemise'; // col chemise + bord-côte : blouson (harrington)
+  if (det.ourlet === 'bord_cote') return 'blouson';
   return det.longueur === 'longue' ? 'parka' : 'blouson';
 }
 
@@ -74,6 +93,10 @@ function bottomKey(g) {
   const jean = /jean|denim/.test(low(g)) || /jean|denim/i.test(g?.matiere || '');
   if (jean && (f === 'droit' || f === 'large' || f === 'evase' || f === 'chino')) return 'jean';
   if (jean && f === 'slim') return 'jean-slim';
+  // Ourlet : jogging à jambe droite, ou bas de jambe resserré (bord-côte) sur un pantalon souple
+  const ourlet = ourletBas(g);
+  if (f === 'jogging' && ourlet === 'droit') return 'jogging-droit';
+  if (ourlet === 'bord_cote' && !jean && (f === 'droit' || f === 'chino' || f === 'large' || f === 'cargo')) return 'jogging';
   return f;
 }
 
@@ -127,7 +150,7 @@ export function isTucked(g) {
 
 /** Coupe effective (avec le réglage d'ampleur : ±1 cran par tranche de 1,5 px). */
 export function coupeOf(g, ampleur = 0) {
-  let c = COUPES.includes(g.coupe) ? g.coupe : null;
+  let c = coupeLabel(g.coupe); // « ajustee » comme « Ajustée »
   if (!c && g.categorie === 'Hauts') {
     const f = formeDe(g) || '';
     c = f === 'chemise-ajustee' ? 'Ajustée' : f === 'chemise-oversize' ? 'Oversize' : 'Droite';
@@ -148,17 +171,20 @@ export function planOf(g, adj = {}) {
   const base = { slot, coupe, motif, longueur: Math.round(adj.longueur || 0), g };
   if (g.categorie === 'Hauts') {
     const k = topKeyOfHaut(g);
-    return { ...base, file: `haut-${k}`, key: (v) => `${v}|${coupe}`, hood: k === 'hoodie', zone: [Y.waistY - 4, 0] };
+    return { ...base, file: `haut-${k}`, key: (v) => `${v}|${coupe}`, hood: k === 'hoodie' || k.startsWith('veste-capuche'), zone: [Y.waistY - 4, 0] };
   }
   if (g.categorie === 'Vestes & Manteaux') {
     const k = topKeyOfVeste(g);
-    return { ...base, file: `haut-${k}`, key: (v) => `${v}|${coupe}`, hood: k === 'veste-capuche' || k === 'parka', zone: [Y.waistY - 4, 0] };
+    return { ...base, file: `haut-${k}`, key: (v) => `${v}|${coupe}`, hood: /^(veste-capuche|parka)/.test(k), zone: [Y.waistY - 4, 0] };
   }
   if (g.categorie === 'Bas') {
     const k = bottomKey(g);
     return k ? { ...base, file: `bas-${k}`, key: (v) => `${v}|${coupe}`, zone: [Y.kneeY + 6, 0] } : null;
   }
-  if (g.categorie === 'Chaussures') return { ...base, file: 'chaussures', key: (v) => `${shoeKey(g)}|${v}` };
+  if (g.categorie === 'Chaussures') {
+    const k = shoeKey(g);
+    return { ...base, file: 'chaussures', key: (v) => `${k}|${v}`, openShoe: k === 'sandales' }; // sandales : pied visible
+  }
   if (g.categorie === 'Accessoires') {
     const k = accessoryKey(g);
     return k ? { ...base, file: 'accessoires', key: (v) => `${k}|${v}` } : null;

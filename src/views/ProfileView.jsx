@@ -1,4 +1,8 @@
-// Profil : mannequin pixel art (sexe, morphologie, avatar) + colorimétrie personnelle (12 saisons).
+// Profil : tout le paramétrage de l'avatar, en 2 sections horizontales l'une sous l'autre, à côté de l'aperçu
+// en direct du mannequin (Face + Dos) :
+//   1. Morphologie — sexe, taille, carrure, tour de taille, hanches ;
+//   2. Colorimétrie & visage — analyse de la photo (12 saisons) et caractéristiques physiques (carnation,
+//      coiffure, pilosité, couleur des yeux), puis palette et accord avec le dressing.
 // L'avatar reprend les couleurs prélevées par l'analyse (peau, cheveux, yeux) tant qu'elles ne sont pas réglées.
 // La photo du visage reste UNIQUEMENT sur cet appareil (IndexedDB) : seules les trois couleurs prélevées
 // et le résultat de l'analyse sont enregistrés dans profil.json.
@@ -32,27 +36,37 @@ export function ProfileView() {
   return (
     <div>
       <SectionTitle kicker="Profil" title="Mannequin & colorimétrie" />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
-        <section className="dr-card min-w-0 p-5">
-          <h2 className="mb-4 text-[15px] font-semibold">Mon mannequin</h2>
-          <PixelMannequin profil={profil} className="mb-5 overflow-hidden rounded-dr-lg border border-line" />
-          <div className="space-y-6">
-            <div>
-              <div className="dr-label mb-3">Avatar</div>
-              <AvatarControls profil={profil} onChange={updateProfil} />
-            </div>
-            <div>
-              <div className="dr-label mb-3">Morphologie</div>
-              <MorphoControls profil={profil} onChange={updateProfil} />
-            </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(260px,340px)_minmax(0,1fr)]">
+        {/* Aperçu en direct (reste visible pendant le réglage sur ordinateur) */}
+        <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
+          <div className="dr-card p-3">
+            <PixelMannequin profil={profil} className="overflow-hidden rounded-dr-lg" />
           </div>
-        </section>
+        </aside>
 
-        <section className="min-w-0 space-y-6">
-          <FaceAnalysis colorimetrie={colo} onSave={(c) => { updateProfil({ colorimetrie: c }); notify(`Colorimétrie enregistrée : ${SAISONS_COULEUR[c.saison].nom}.`); }} notify={notify} />
+        <div className="min-w-0 space-y-6">
+          {/* Section 1 : morphologie */}
+          <section className="dr-card p-5">
+            <h2 className="mb-1 text-[15px] font-semibold">1 · Morphologie</h2>
+            <p className="mb-4 text-[12px] text-muted">Mensurations et proportions du mannequin : elles ajustent la silhouette et l&apos;aisance des vêtements.</p>
+            <MorphoControls profil={profil} onChange={updateProfil} />
+          </section>
+
+          {/* Section 2 : colorimétrie et caractéristiques du visage */}
+          <section className="dr-card p-5">
+            <h2 className="mb-1 text-[15px] font-semibold">2 · Colorimétrie & visage</h2>
+            <p className="mb-4 text-[12px] text-muted">Analyse de ta photo (12 saisons) et caractéristiques physiques du mannequin : carnation, coiffure, pilosité, yeux.</p>
+            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+              <FaceAnalysis colorimetrie={colo} onSave={(c) => { updateProfil({ colorimetrie: c }); notify(`Colorimétrie enregistrée : ${SAISONS_COULEUR[c.saison].nom}.`); }} notify={notify} />
+              <div>
+                <div className="dr-label mb-3">Caractéristiques physiques</div>
+                <AvatarControls profil={profil} onChange={updateProfil} />
+              </div>
+            </div>
+          </section>
           {colo && <PaletteCard colorimetrie={colo} onOverride={(id) => updateProfil({ colorimetrie: { ...colo, saison: id, choix_manuel: true } })} />}
           {colo && <WardrobeMatch garments={garments} saison={colo.saison} />}
-        </section>
+        </div>
       </div>
     </div>
   );
@@ -155,9 +169,9 @@ function FaceAnalysis({ colorimetrie, onSave, notify }) {
 
   const zoneInfo = ZONES.find((o) => o.value === zone);
   return (
-    <div className="dr-card p-5">
+    <div className="min-w-0">
       <div className="mb-1 flex items-center justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">Colorimétrie du visage</h2>
+        <div className="dr-label">Colorimétrie du visage</div>
         {photo && <Button variant="ghost" size="sm" onClick={removePhoto}><IconTrash size={16} /> Supprimer la photo</Button>}
       </div>
       <p className="mb-4 text-[12px] leading-relaxed text-muted">

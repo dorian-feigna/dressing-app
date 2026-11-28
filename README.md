@@ -58,8 +58,10 @@ dressing-app/
 
 Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview` · `npm run atelier` (régénère les patrons pixel art).
 
-Mannequin pixel art : les patrons (corps, coupes de cheveux, vêtements) sont dessinés par l'atelier `scripts/atelier/`
-(formes organiques en champs de distance → pixels indexés 0–5 → RLE) dans `src/engine/sprites/`. Pour retoucher un
+Mannequin pixel art : le corps (Face/Dos), la veste zippée à capuche, le pantalon large et les derbies sont décalqués
+de l'image de référence « Modèle éditorial & minimaliste » (`python3 scripts/atelier/decal.py reference.jpg` →
+`scripts/atelier/decals.js`). Les autres patrons sont dessinés par l'atelier `scripts/atelier/` sur les proportions
+du décalque (formes organiques en champs de distance → pixels indexés 0–5 → RLE) dans `src/engine/sprites/`. Pour retoucher un
 vêtement : modifier `scripts/atelier/garments.js` (ou `body.js`), puis `npm run atelier` (ou `node scripts/atelier/build.mjs haut-blazer`).
 Repères anatomiques : `src/engine/landmarks.js`.
 

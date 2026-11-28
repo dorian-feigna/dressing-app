@@ -201,8 +201,9 @@ function cachedRamp(rgb, kind, warmth) {
  * Pose un patron indexé sur l'image.
  * @param paint { main: '#hex', kind: 'cloth'|'skin'|'hair', warmth, motif, wide,
  *                roles: { [mat]: '#hex' } (couleurs des rôles secondaires), clip: (x, y) => bool }
- * Sel-out : un contour situé du côté éclairé (vide en haut ou à gauche) prend #3B3632 fondu dans l'ombre
- * profonde de la pièce (angle adouci) ; ailleurs le contour garde #2A2927 teinté (indice 1 de la rampe).
+ * Sel-out : un contour situé du côté éclairé (vide en haut ou à gauche) est adouci vers l'ombre profonde de la
+ * pièce (40 %) ; ailleurs le contour garde #2A2927 teinté (indice 1 de la rampe). Les deux restent dans la teinte
+ * de la pièce : jamais de liseré brun sur un bleu marine.
  */
 export function paintSprite(img, sprite, paint = {}) {
   const sp = decodeSprite(sprite);
@@ -217,7 +218,6 @@ export function paintSprite(img, sprite, paint = {}) {
     if (!roleRamps[m]) roleRamps[m] = rampFrom(roleColor(m, paint), { kind: m === 4 ? 'hair' : m === 0 ? kind : 'cloth', warmth });
     return roleRamps[m];
   };
-  const soft = hexToRgb(OUTLINE_SOFT);
   for (let yy = 0; yy < sp.h; yy++) {
     const y = sp.y + yy;
     if (y < 0 || y >= H) continue;
@@ -233,7 +233,7 @@ export function paintSprite(img, sprite, paint = {}) {
       if (t === 1) {
         const r = rampOfRole(m);
         const litSide = (xx === 0 || !sp.idx[k - 1]) || (yy === 0 || !sp.idx[k - sp.w]);
-        rgb = litSide ? mix(soft, r[2], 0.3 + 0.25 * luminance(r[4])) : r[1];
+        rgb = litSide ? mix(r[1], r[2], 0.4) : r[1];
       } else if (m === 0 && paint.motif) {
         rgb = cachedRamp(patternColor(mainRgb, paint.motif, x, y, paint), kind, warmth)[t];
       } else {

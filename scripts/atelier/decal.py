@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
-"""Atelier pixel art — décalque de l'image de référence « Modèle éditorial & minimaliste ».
+"""Atelier pixel art — décalque du mannequin de référence « Mannequin par défaut (183 cm, élancé & sportif) ».
 
-Usage : python3 scripts/atelier/decal.py chemin/vers/reference.jpg
+Usage : python3 scripts/atelier/decal.py chemin/vers/mannequin.jpg
 Produit scripts/atelier/decals.js (matrices indexées RLE, même format que src/engine/sprites) et, pour contrôle,
 scripts/atelier/decals-apercu.png (non versionné).
 
 Méthode (déterministe, sans IA) :
- 1. Les 4 figures de la référence (corps Face, corps Dos, habillé Face, habillé Dos) sont rééchantillonnées sur
-    la grille 160 × 240 : sommet du crâne → y = 14, axe du corps → x = 80, 1 px de la grille = 1080/214 px de
-    l'image (la figure mesure 214 px du crâne au sol). Chaque pixel prend la médiane 3 × 3 de l'image (anti-JPEG).
+ 1. Les 2 figures du mannequin (Face, Dos) sont rééchantillonnées sur la grille 160 × 240 : sommet du crâne
+    → y = 14, axe du corps → x = 80, 1 px de la grille = 1087/214 px de l'image (la figure mesure 214 px du
+    crâne au sol). Chaque pixel prend la médiane 3 × 3 de l'image (anti-JPEG). La planche de jambes seules
+    (à gauche de la référence) n'est pas utilisée : elle reprend les jambes de la vue de face.
  2. Le fond albâtre, l'ombre au sol et les légendes sont retirés.
- 3. Chaque pixel reçoit une matière, classée dans l'espace perceptif OKLab : peau, boxer (neutre), veste
-    (bleu marine), pantalon (écru), chaussures, métal (zip). Les contours brun-anthracite prennent la matière
-    de leur voisin le plus proche.
+ 3. Chaque pixel reçoit une matière, classée dans l'espace perceptif OKLab : peau, boxer (neutre), cheveux.
+    Les contours brun-anthracite prennent la matière de leur voisin le plus proche.
  4. Le ton est quantifié en 4 valeurs par rapport à la teinte dominante de sa matière (la base = indice 4) :
     lumière 5 (≥ base + 0,02), base 4, ombre moyenne 3 (≥ base − 0,085), ombre profonde 2, contour 1
     (≤ base − 0,17 ou trait de contour). La couleur réelle n'est jamais conservée : elle est réappliquée à
-    l'exécution (carnation, code_hex) → recoloration sans perte des ombres.
+    l'exécution (carnation, cheveux, yeux) → recoloration sans perte des ombres.
+ 5. Les cheveux sont séparés du corps (patron « cheveux|reference ») : le crâne qu'ils recouvrent est redessiné
+    par l'atelier (build.mjs), si bien que toutes les coiffures (et le crâne nu) se posent sur le même corps.
+ 6. Visage : yeux redessinés en glyphes lisibles de 4 × 2 px (paupière, blanc de l'œil, iris recoloré par la
+    couleur des yeux, pupille), sourcils dans la couleur des cheveux.
 """
 import json
 import sys
@@ -31,12 +35,14 @@ W, H, CX, HEAD_TOP, FIG_H = 160, 240, 80, 14, 214
 BG = np.array([247, 246, 241])
 # Figures de la référence : axe du corps (x image), sommet du crâne et bas des pieds (y image)
 FIGURES = {
-    'nu_face': (327.0, 288, 1368),
-    'nu_dos': (960.0, 288, 1366),
-    'ha_face': (1627.5, 288, 1368),
-    'ha_dos': (2245.5, 288, 1368),
+    'face': (960.0, 281, 1368),
+    'dos': (1633.0, 281, 1366),
 }
-MAT = {'main': 0, 'alt': 1, 'metal': 2, 'sole': 7}
+MAT = {'main': 0, 'alt': 1, 'metal': 2, 'hair': 4, 'eyes': 5, 'sole': 7}
+# Limite basse des cheveux (y grille) : front en vue de face, nuque en vue de dos
+HAIR_MAX_Y = {'face': 29, 'dos': 41}
+# Yeux (vue de face) : colonnes de l'œil gauche (miroir pour l'œil droit), ligne de la paupière et de l'œil
+EYE_X, LID_Y, EYE_Y, BROW_Y = (73, 74, 75, 76), 30, 31, 28
 
 
 def oklab(rgb):
@@ -85,8 +91,8 @@ def components(mask):
     return comps
 
 
-def classify(rgb, dressed):
-    """Masque de premier plan + matière par pixel ('', 'skin', 'boxer', 'jacket', 'pants', 'shoes', 'metal')."""
+def classify(rgb, view):
+    """Masque de premier plan + matière par pixel ('', 'skin', 'boxer', 'hair')."""
     L, C, h = oklab(rgb)
     dist = np.abs(rgb - BG).sum(2)
     fg = dist > 30
@@ -118,21 +124,23 @@ def classify(rgb, dressed):
     fg = keep
     mat = np.full((H, W), '', dtype=object)
     skin = (h > 15) & (h < 85) & (C > 0.04) & (L > 0.58)
+    hairy = (h >= 62) & (C > 0.045) & (L < 0.75)  # blond foncé doré : plus jaune et plus sombre que la peau
     for y, x in zip(*np.nonzero(fg)):
-        if skin[y, x]:
+        if y <= HAIR_MAX_Y[view] and hairy[y, x]:
+            mat[y, x] = 'hair'
+        elif skin[y, x]:
             mat[y, x] = 'skin'
-        elif not dressed:
-            if C[y, x] < 0.045 and L[y, x] > 0.6 and 100 <= y <= 145:
-                mat[y, x] = 'boxer'
-        else:
-            if y >= 212 and L[y, x] < 0.55 and not (200 < h[y, x] < 300 and C[y, x] > 0.04 and y < 216):
-                mat[y, x] = 'shoes'
-            elif 215 < h[y, x] < 300 and C[y, x] > 0.025 and L[y, x] < 0.6:
-                mat[y, x] = 'jacket'
-            elif L[y, x] > 0.72 and C[y, x] < 0.06 and y > 100 and abs(x - CX) <= 26:
-                mat[y, x] = 'pants'
-            elif L[y, x] > 0.6 and C[y, x] < 0.03 and y < 70 and abs(x - CX) <= 3:
-                mat[y, x] = 'metal'
+        elif C[y, x] < 0.045 and L[y, x] > 0.6 and 100 <= y <= 145:
+            mat[y, x] = 'boxer'
+    # Mèches sombres et contour de la chevelure : pixels sombres reliés aux cheveux, au-dessus de la limite
+    q = deque((y, x) for y, x in zip(*np.nonzero(mat == 'hair')))
+    while q:
+        y, x = q.popleft()
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            y2, x2 = y + dy, x + dx
+            if 0 <= y2 <= HAIR_MAX_Y[view] and 0 <= x2 < W and fg[y2, x2] and not mat[y2, x2] and (L[y2, x2] < 0.5 or h[y2, x2] >= 62):
+                mat[y2, x2] = 'hair'
+                q.append((y2, x2))
     # Contours et pixels sombres non classés : matière du voisin classé le plus proche (parcours en largeur)
     q = deque((y, x) for y, x in zip(*np.nonzero(fg)) if mat[y, x])
     outline = fg & (mat == '')
@@ -195,34 +203,52 @@ def sprite(idx, matrole):
     return {'x': int(x0), 'y': int(y0), 'w': int(x1 - x0 + 1), 'h': int(y1 - y0 + 1), 'idx': rle(ci.ravel()), 'mat': rle(cm.ravel()) if cm.any() else ''}
 
 
+def face_glyphs(idx, role):
+    """Yeux lisibles (4 × 2 px) et sourcils, vue de face. Rôles : 1 neutre (blanc de l'œil), 4 cheveux, 5 yeux."""
+    for xs in (EYE_X, tuple(2 * CX - 1 - x for x in reversed(EYE_X))):
+        inner = xs[2] if xs[0] < CX else xs[1]       # iris tourné vers le nez, regard droit devant
+        outer_white = xs[0] if xs[0] < CX else xs[3]
+        inner_white = xs[3] if xs[0] < CX else xs[0]
+        for x in xs:                                  # paupière supérieure : trait sombre de la peau
+            idx[LID_Y, x], role[LID_Y, x] = 1, MAT['main']
+        idx[EYE_Y, outer_white], role[EYE_Y, outer_white] = 5, MAT['alt']
+        idx[EYE_Y, inner_white], role[EYE_Y, inner_white] = 4, MAT['alt']
+        iris = [x for x in xs if x not in (outer_white, inner_white)]
+        for x in iris:
+            idx[EYE_Y, x], role[EYE_Y, x] = (2 if x == inner else 3), MAT['eyes']
+        idx[EYE_Y + 1, xs[0]:xs[3] + 1] = np.maximum(3, idx[EYE_Y + 1, xs[0]:xs[3] + 1])  # ombre de la paupière inférieure
+        brow = range(xs[0] - (1 if xs[0] < CX else 0), xs[3] + (1 if xs[0] > CX else 0) + 1)
+        for x in brow:                                # sourcil : couleur des cheveux
+            idx[BROW_Y, x], role[BROW_Y, x] = 2, MAT['hair']
+
+
 def main(path):
     img = np.asarray(Image.open(path).convert('RGB')).astype(float)
     out, previews = {}, []
-    for name, (cx, top, bottom) in FIGURES.items():
-        view = 'face' if name.endswith('face') else 'dos'
+    for view, (cx, top, bottom) in FIGURES.items():
         rgb = resample(img, cx, top, bottom)
-        dressed = name.startswith('ha')
-        fg, mat, outline, L = classify(rgb, dressed)
-        if not dressed:
-            idx = tones(fg, mat, outline, L, ['skin', 'boxer'])
-            role = np.where(mat == 'boxer', MAT['alt'], MAT['main']).astype(np.uint8)
-            out[f'corps|{view}'] = sprite(idx, role)
-        else:
-            for key, mats, roles in (('veste-capuche', ['jacket', 'metal'], {'metal': MAT['metal']}),
-                                     ('large', ['pants'], {}),
-                                     ('derbies', ['shoes'], {})):
-                idx = tones(fg, mat, outline, L, mats)
-                role = np.zeros((H, W), np.uint8)
-                for m, r in roles.items():
-                    role[mat == m] = r
-                if key == 'derbies':  # semelle : 2 dernières lignes de chaque chaussure
-                    for x in range(W):
-                        col = np.nonzero(idx[:, x])[0]
-                        if len(col):
-                            role[max(col.max() - 1, 0):col.max() + 1, x] = MAT['sole']
-                out[f'{key}|{view}'] = sprite(idx, role)
+        fg, mat, outline, L = classify(rgb, view)
+        idx = tones(fg, mat, outline, L, ['skin', 'boxer'])
+        role = np.where(mat == 'boxer', MAT['alt'], MAT['main']).astype(np.uint8)
+        # Restes de mèches sur le front / la nuque : pixel sombre voisin des cheveux → retiré (le crâne redessiné
+        # le remplace) ; pixel sombre isolé dans la peau → ombre moyenne
+        hair = mat == 'hair'
+        for y in range(12, HAIR_MAX_Y[view] + 1):
+            for x in range(1, W - 1):
+                if not 0 < idx[y, x] <= 2:
+                    continue
+                nb = ((-1, 0), (1, 0), (0, -1), (0, 1))
+                if any(hair[y + dy, x + dx] for dy, dx in nb) and y < HAIR_MAX_Y[view] - 2:
+                    idx[y, x] = 0
+                elif all(idx[y + dy, x + dx] >= 3 for dy, dx in nb):
+                    idx[y, x] = 3
+        if view == 'face':
+            face_glyphs(idx, role)
+        out[f'corps|{view}'] = sprite(idx, role)
+        hidx = tones(fg, mat, outline, L, ['hair'])
+        out[f'cheveux|{view}'] = sprite(hidx, np.zeros((H, W), np.uint8))
         previews.append(rgb.astype(np.uint8))
-    js = ('// Généré par scripts/atelier/decal.py à partir de l\'image de référence « Modèle éditorial & minimaliste ».\n'
+    js = ('// Généré par scripts/atelier/decal.py à partir du mannequin de référence (« Mannequin par défaut », 183 cm).\n'
           '// Matrices indexées (ton 0–5 + matière) sur la grille 160 × 240, compressées en RLE (voir pixelArtEngine.decodeRLE).\n'
           '// Ne pas modifier à la main : relancer le script sur l\'image de référence.\n'
           'export default ' + json.dumps(out, indent=1, ensure_ascii=False) + ';\n')
@@ -232,4 +258,4 @@ def main(path):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1] if len(sys.argv) > 1 else 'reference.jpg')
+    main(sys.argv[1] if len(sys.argv) > 1 else 'mannequin.jpg')

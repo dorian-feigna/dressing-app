@@ -22,7 +22,6 @@ Méthode (déterministe, sans IA) :
  6. Visage : yeux redessinés en glyphes lisibles de 4 × 2 px (paupière, blanc de l'œil, iris recoloré par la
     couleur des yeux, pupille), sourcils dans la couleur des cheveux.
 """
-import json
 import sys
 from collections import deque
 from pathlib import Path
@@ -248,10 +247,14 @@ def main(path):
         hidx = tones(fg, mat, outline, L, ['hair'])
         out[f'cheveux|{view}'] = sprite(hidx, np.zeros((H, W), np.uint8))
         previews.append(rgb.astype(np.uint8))
+    # Chaînes RLE découpées en lignes de 80 caractères (fichier lisible, différences git localisées)
+    def chunks(t):
+        return '[\n' + ''.join(f"    '{t[i:i + 80]}',\n" for i in range(0, len(t), 80)) + "  ].join('')" if t else "''"
+    body = ''.join(f"  '{k}': {{ x: {v['x']}, y: {v['y']}, w: {v['w']}, h: {v['h']},\n  idx: {chunks(v['idx'])},\n  mat: {chunks(v['mat'])} }},\n" for k, v in out.items())
     js = ('// Généré par scripts/atelier/decal.py à partir du mannequin de référence (« Mannequin par défaut », 183 cm).\n'
           '// Matrices indexées (ton 0–5 + matière) sur la grille 160 × 240, compressées en RLE (voir pixelArtEngine.decodeRLE).\n'
           '// Ne pas modifier à la main : relancer le script sur l\'image de référence.\n'
-          'export default ' + json.dumps(out, indent=1, ensure_ascii=False) + ';\n')
+          'export default {\n' + body + '};\n')
     (HERE / 'decals.js').write_text(js, encoding='utf-8')
     Image.fromarray(np.hstack(previews)).save(HERE / 'decals-apercu.png')
     print('decals.js :', ', '.join(f'{k} ({v["w"]}×{v["h"]})' for k, v in out.items()))

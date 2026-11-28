@@ -55,14 +55,15 @@ function ribs(S, id, x0, x1, y0, y1, step = 2) {
  * @param e aisance (px) · hemY ourlet au milieu · straight 0 (suit la taille) … 1 (tombe droit de la poitrine)
  * @param shoulders épaulettes (veste structurée) · flare évasement vers l'ourlet (manteau)
  */
-function shellShape(e, hemY, { straight = 0.8, flare = 0, shoulders = 0, drop = 0 } = {}) {
+function shellShape(e, hemY, { straight = 0.8, flare = 0, shoulders = 0, drop = 0, hemCurve = 0 } = {}) {
   let body = inflate(torsoShape(), e);
   if (shoulders) body = smooth(3, body, ...[-1, 1].map((s) => ellipse(CX + s * (25.4 + e * 0.6), 60.6, 6.6 + shoulders, 5 + shoulders * 0.4)));
   if (drop) body = smooth(4, body, ...[-1, 1].map((s) => ellipse(CX + s * (25 + e * 0.5), 64 + drop, 7 + drop * 0.4, 6.5)));
   const chest = 23.4 + e;
   const hemHalf = Math.max(21.8 + e, chest * straight + (21.8 + e) * (1 - straight)) + flare;
   const drape = polygon(mirrored(CX, [[chest - 1.5, 63], [chest, 70], [chest - 0.3 * (1 - straight) * 3, 90], [hemHalf, hemY + 2]]));
-  return intersect(union(body, drape), hemKeep(hemY, hemY - 1.2));
+  // Ourlet droit (côtés 1,2 px plus haut) ou arrondi (pans de chemise : côtés relevés de hemCurve px)
+  return intersect(union(body, drape), hemKeep(hemY, hemY - 1.2 - hemCurve));
 }
 
 /** Manche : bras gonflé (blousante vers le poignet pour les manches longues). */
@@ -236,13 +237,15 @@ function sleeveFolds(S, sgn, only, { amount = 1 } = {}) {
  * Spécifications graphiques. kind : 'haut' | 'veste'.
  * sleeves 'courtes' | 'longues' | null · col : rond | v | chemise | polo | roule | montant | capuche | revers | aucun
  * hem : ourlet (y au milieu) · cuffs : cotes | boutonnes | droits · hemRib : bord-côte d'ourlet (h px)
+ * hemCurve : ourlet arrondi (pans de chemise, côtés relevés de n px) · open : portée ouverte (déclinaisons « -ouvert »)
  */
 export const TOPS = {
   tshirt: { kind: 'haut', sleeves: 'courtes', col: 'rond', hem: 128, straight: 0.85 },
   'tshirt-v': { kind: 'haut', sleeves: 'courtes', col: 'v', hem: 128, straight: 0.85 },
   polo: { kind: 'haut', sleeves: 'courtes', col: 'polo', hem: 128, straight: 0.85, placket: [50, 64] },
   debardeur: { kind: 'haut', sleeves: null, col: 'aucun', hem: 127, straight: 0.6 },
-  chemise: { kind: 'haut', sleeves: 'longues', col: 'chemise', hem: 133, straight: 0.75, cuffs: 'boutonnes', placket: [52, 131], yoke: true, pocket: 'poitrine' },
+  chemise: { kind: 'haut', sleeves: 'longues', col: 'chemise', hem: 133, hemCurve: 6, straight: 0.75, cuffs: 'boutonnes', placket: [52, 131], yoke: true, pocket: 'poitrine' },
+  'chemise-droite': { kind: 'haut', sleeves: 'longues', col: 'chemise', hem: 131, straight: 0.8, cuffs: 'boutonnes', placket: [52, 129], yoke: true, pocket: 'poitrine' },
   'pull-rond': { kind: 'haut', sleeves: 'longues', col: 'rond', hem: 127, straight: 0.9, cuffs: 'cotes', hemRib: 4.6, knit: true },
   'pull-v': { kind: 'haut', sleeves: 'longues', col: 'v', hem: 127, straight: 0.9, cuffs: 'cotes', hemRib: 4.6, knit: true },
   'pull-roule': { kind: 'haut', sleeves: 'longues', col: 'roule', hem: 127, straight: 0.9, cuffs: 'cotes', hemRib: 4.6, knit: true },
@@ -259,6 +262,9 @@ export const TOPS = {
   parka: { kind: 'veste', sleeves: 'longues', col: 'capuche', hem: 150, straight: 1, flare: 1.2, cuffs: 'droits', blouse: 1, zip: true, pocket: 'plaquees', extraEase: 2.6 },
   surchemise: { kind: 'veste', sleeves: 'longues', col: 'chemise', hem: 134, straight: 1, cuffs: 'boutonnes', placket: [52, 132], pocket: 'poitrine2', yoke: true, extraEase: 1.6 },
 };
+/** Pièces qui se portent ouvertes (fermeture « ouverte ») : déclinaison « <clé>-ouvert », devant fendu jusqu'à l'ourlet. */
+export const OPENABLE = ['blazer', 'manteau', 'surchemise', 'blouson', 'veste-capuche', 'parka', 'doudoune', 'cardigan'];
+for (const k of OPENABLE) TOPS[`${k}-ouvert`] = { ...TOPS[k], open: true };
 
 /**
  * Planche d'un haut / d'une veste.
@@ -274,7 +280,7 @@ export function topSheet(id, view, coupe = 'Droite') {
   const lowShoulder = coupe === 'Oversize' && sp.kind === 'haut' ? 3 : 0;
 
   // 1. Buste (le tissu tombe droit ; épaules tombantes en Oversize)
-  let shell = shellShape(e, hem, { straight: sp.straight, flare: sp.flare || 0, shoulders: sp.shoulders || 0, drop: lowShoulder });
+  let shell = shellShape(e, hem, { straight: sp.straight, flare: sp.flare || 0, shoulders: sp.shoulders || 0, drop: lowShoulder, hemCurve: sp.hemCurve || 0 });
   if (sp.col === 'aucun' && !sp.sleeves) {
     // Débardeur : emmanchures dégagées, bretelles
     shell = subtract(shell, ...[-1, 1].map((s) => blob([R(s * 13.6, 40), R(s * 34, 40), R(s * 34, 80), R(s * 21.6 + s * e * 0.4, 75), R(s * 17.6, 64), R(s * 13.6, 50)], 6)));
@@ -326,7 +332,13 @@ export function topSheet(id, view, coupe = 'Droite') {
   ids.push(...colIds.filter((x) => x != null));
 
   // 5. Fermeture, poches et détails (face) / empiècement, couture milieu (dos)
-  if (face) {
+  if (face && sp.open) {
+    // Portée ouverte : devant fendu du col à l'ourlet (la couche du dessous apparaît), bords intérieurs ombrés
+    const yTop = sp.col === 'revers' || sp.col === 'v' ? (sp.vDepth || 62) - 2 : sp.col === 'capuche' ? 57 : 46;
+    const half = 2.6 + e * 0.3;
+    S.erase(polygon([R(-half + 0.8, yTop), R(half - 0.8, yTop), R(half + 1.6, hem + 4), R(-half - 1.6, hem + 4)]));
+    for (const sgn of [-1, 1]) S.line(stroke([R(sgn * (half + 0.2), yTop + 1.5), R(sgn * (half + 1.6), hem)], 0.42), 2, { only: ids });
+  } else if (face) {
     if (sp.zip && sp.col !== 'montant') zipper(S, sp.col === 'capuche' ? 57 : 47, hem + 2, ids);
     else if (sp.zip && sp.kind === 'veste') zipper(S, 50.4, hem + 2, ids);
     else if (sp.zip) zipper(S, 50.4, 60, ids);
@@ -334,6 +346,8 @@ export function topSheet(id, view, coupe = 'Droite') {
     if (sp.buttons) buttons(S, sp.buttons[0], sp.buttons[1], sp.coat ? 12 : 9, ids, { placket: false, x: sp.coat ? -3 : 0 });
     if (sp.buttons && sp.coat) buttons(S, sp.buttons[0], sp.buttons[1], 12, ids, { placket: false, x: 3 });
     if (sp.buttons || sp.col === 'revers') seam(S, [R(0.4, (sp.vDepth || 80) + 1), R(0.6, hem + 1)], ids, 0.4);
+  }
+  if (face) {
     if (sp.pocket === 'passepoil') {
       for (const sgn of [-1, 1]) {
         const p = (dx, y) => R(sgn * (dx + e * 0.55), y);
@@ -406,6 +420,8 @@ export const BOTTOMS = {
   carotte: { thigh: 2.6, knee: 8.6, hem: 5.4, hemY: 218, pleats: true },
   cargo: { thigh: 2, knee: 9.2, hem: 8.6, hemY: 220, cargo: true },
   jogging: { thigh: 2, knee: 8.8, hem: 5, hemY: 220, cuffRib: true, drawcord: true },
+  // Jogging à jambe droite (ourlet droit) : jambes parallèles de 15–16 px du genou à l'ourlet
+  'jogging-droit': { thigh: 2, knee: 8.0, hem: 7.8, hemY: 220, drawcord: true },
   short: { thigh: 2, knee: 9, hem: 9.8, hemY: 152, short: true },
   jean: { thigh: 0.9, knee: 7.6, hem: 7.0, hemY: 220, jean: true },
   'jean-slim': { thigh: 0.3, knee: 6.8, hem: 5.3, hemY: 219, jean: true },
@@ -613,10 +629,10 @@ export function accessorySheet(key, view) {
     case 'lunettes': {
       if (!face) return null;
       for (const sgn of [-1, 1]) {
-        const lens = S.part(ellipse(CX + sgn * 4.8, Y.eyeY + 0.4, 3.4, 2.3), { ...CLOTH, relief: 1.2, edge: 'outline' });
-        S.tone(ellipse(CX + sgn * 4.8 - 1, Y.eyeY - 0.4, 1, 0.6), 5, { only: [lens], mode: 'set' });
+        const lens = S.part(ellipse(CX + sgn * 5, Y.eyeY - 0.2, 3.4, 2.3), { ...CLOTH, relief: 1.2, edge: 'outline' });
+        S.tone(ellipse(CX + sgn * 5 - 1, Y.eyeY - 1, 1, 0.6), 5, { only: [lens], mode: 'set' });
       }
-      S.part(stroke([R(-1.4, Y.eyeY - 0.6), R(1.4, Y.eyeY - 0.6)], 0.45), { ...CLOTH, flat: true, edge: 'none' });
+      S.part(stroke([R(-1.6, Y.eyeY - 1.2), R(1.6, Y.eyeY - 1.2)], 0.45), { ...CLOTH, flat: true, edge: 'none' });
       break;
     }
     case 'montre': {

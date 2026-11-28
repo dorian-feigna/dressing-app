@@ -43,9 +43,12 @@ dressing-app/
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
    ├─ engine/
-   │  ├─ pixelArtEngine.js              # grille 128 × 192, calques, ombrage, fusion code_hex, motifs, palette de peau
-   │  ├─ pixelPatterns.js               # gabarit de corps, cheveux, patrons Face / Dos (hauts, vestes, bas, chaussures, accessoires)
-   │  ├─ figure.js                      # pile de calques (fond → cheveux → corps → bas → … → accessoires)
+   │  ├─ landmarks.js                   # repères anatomiques de la figurine homme (grille 160 × 240)
+   │  ├─ pixelArtEngine.js              # décodage RLE, rampes 4 tons (OKLab), motifs, sel-out, morphologie
+   │  ├─ pixelPatterns.js               # fiche → patron (catalogue), couches, chargement paresseux des patrons
+   │  ├─ figure.js                      # pile de calques (ombre → cheveux → corps → chaussures → bas → … → accessoires)
+   │  ├─ sprites/                       # patrons indexés RLE générés par l'atelier (non versionnés, régénérés avant dev/test/build)
+   │  ├─ legacy/                        # ancien moteur 128 × 192 (silhouette femme, provisoire)
    │  └─ fabric.js                      # famille de tissu (texture de maille)
    ├─ lib/ color.js · format.js · image.js
    ├─ components/                       # UI, canevas flat-lay, PixelMannequin, AvatarControls, RetouchEditor (chargé à la demande), sélecteurs, météo
@@ -53,8 +56,11 @@ dressing-app/
                                         # Essayage, Profil, Réglages chargés à la demande puis préchargés en arrière-plan
 ```
 
-Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview`.
+Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview` · `npm run atelier` (régénère les patrons pixel art).
 
-Proportions de la figurine (repères en pixels) : `makeFrame` de `src/engine/pixelPatterns.js`.
+Mannequin pixel art : les patrons (corps, coupes de cheveux, vêtements) sont dessinés par l'atelier `scripts/atelier/`
+(formes organiques en champs de distance → pixels indexés 0–5 → RLE) dans `src/engine/sprites/`. Pour retoucher un
+vêtement : modifier `scripts/atelier/garments.js` (ou `body.js`), puis `npm run atelier` (ou `node scripts/atelier/build.mjs haut-blazer`).
+Repères anatomiques : `src/engine/landmarks.js`.
 
 Les données de démo (`public/demo/`) sont une copie de `dressing-data/` : elles ne servent qu'au mode démo et peuvent être supprimées une fois le stockage GitHub configuré.

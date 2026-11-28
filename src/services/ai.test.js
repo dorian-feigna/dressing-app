@@ -30,7 +30,7 @@ describe('withRetry', () => {
 });
 
 describe('callAI', () => {
-  it('bascule sur le modèle de secours quand le principal reste surchargé', async () => {
+  it('bascule immédiatement sur le modèle de secours au premier échec du principal', async () => {
     vi.useFakeTimers();
     const calls = [];
     globalThis.fetch = vi.fn(async (url) => {
@@ -41,7 +41,7 @@ describe('callAI', () => {
     await vi.runAllTimersAsync();
     const r = await p;
     expect(r.model).toBe('gemini-flash-lite-latest');
-    expect(calls.filter((u) => u.includes('gemini-flash-latest'))).toHaveLength(4); // 1 essai + 3 nouvelles tentatives
+    expect(calls.filter((u) => u.includes('gemini-flash-latest'))).toHaveLength(1); // 1 seul essai, bascule immédiate
   });
 
   it('bascule sur le fournisseur secondaire si tout Gemini est saturé', async () => {

@@ -2,7 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { importProduct } from '../services/productImport.js';
+import { chipColor, recolorBlob } from '../lib/recolor.js';
+import { nameFromHex, undertoneFromHex } from '../lib/color.js';
 import { formatEUR } from '../lib/format.js';
+import { useDressing } from '../data/DressingStore.jsx';
+import { priceFromUrl } from '../services/ai.js';
+import { isAIReady } from '../services/settings.js';
 import { Button, Spinner, cx } from './ui.jsx';
 
 /**
@@ -11,11 +16,16 @@ import { Button, Spinner, cx } from './ui.jsx';
  * @param onPick    ({ front: Blob, back: Blob|null, fields, touched }) → suite du parcours d'ajout
  */
 export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSettings }) {
+  const { settings } = useDressing();
+  // Secours prix : une requête Gemini (url_context) si la page n'a donné aucun prix
+  const findPriceAI = isAIReady(settings) ? (u) => priceFromUrl(settings, u) : null;
   const [url, setUrl] = useState(initialUrl);
   const [state, setState] = useState({ loading: false, status: '', error: '' });
   const [data, setData] = useState(null); // { product, photos[{url, blob}], fields, touched }
   const [front, setFront] = useState(0);
   const [back, setBack] = useState(null);
+  const [color, setColor] = useState(null); // { code, name, hex }
+  const [recoloring, setRecoloring] = useState(false);
   const thumbs = useMemo(() => (data?.photos || []).map((p) => URL.createObjectURL(p.blob)), [data]);
   useEffect(() => () => thumbs.forEach((u) => URL.revokeObjectURL(u)), [thumbs]);
   useEffect(() => { if (initialUrl && relay?.url) read(initialUrl); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -23,14 +33,42 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
   async function read(target = url) {
     if (!/^https?:\/\//i.test(target.trim())) { setState({ loading: false, status: '', error: 'Colle un lien complet (https://…).' }); return; }
     setState({ loading: true, status: '', error: '' });
-    setData(null); setFront(0); setBack(null);
+    setData(null); setFront(0); setBack(null); setColor(null);
     try {
-      const out = await importProduct(relay, target.trim(), { onStatus: (status) => setState((s) => ({ ...s, status })) });
+      const out = await importProduct(relay, target.trim(), { findPriceAI, onStatus: (status) => setState((s) => ({ ...s, status })) });
+      // Couleur de chaque pastille (pour la recoloration et la fiche)
+      await Promise.all((out.colors || []).map(async (c) => { if (c.chipBlob) c.hex = await chipColor(c.chipBlob).catch(() => null); }));
+      out.chipThumbs = Object.fromEntries((out.colors || []).filter((c) => c.chipBlob).map((c) => [c.code, URL.createObjectURL(c.chipBlob)]));
       setData(out);
+      const sel = out.colors?.find((c) => c.code === out.selectedColor);
+      if (sel) setColor({ code: sel.code, name: sel.name, hex: sel.hex });
       setState({ loading: false, status: '', error: '' });
     } catch (e) {
       setState({ loading: false, status: '', error: e.message });
     }
+  }
+
+  /** Choix du coloris : sa photo à plat devient la face ; à défaut, la 1re photo à plat est recolorée. */
+  async function pickColor(c) {
+    setColor({ code: c.code, name: c.name, hex: c.hex });
+    const own = data.photos.findIndex((ph) => ph.kind === 'item' && ph.color === c.code);
+    if (own >= 0) { setFront(own); if (back === own) setBack(null); return; }
+    const flat = data.photos.find((ph) => ph.kind === 'item' && !ph.recolored) || data.photos[front];
+    if (!flat || !c.hex) return;
+    setRecoloring(true);
+    try {
+      const blob = await recolorBlob(flat.blob, c.hex);
+      const photos = [{ url: `${flat.url}#${c.code}`, blob, kind: 'item', color: c.code, recolored: true }, ...data.photos.filter((ph) => !ph.recolored)];
+      setData({ ...data, photos }); setFront(0); setBack(null);
+    } finally { setRecoloring(false); }
+  }
+
+  /** Valeurs envoyées à la fiche : coloris choisi (nom boutique + couleur de la pastille). */
+  function finalFields() {
+    const fields = { ...data.fields }, touched = new Set(data.touched);
+    if (color?.hex) { fields.code_hex = color.hex; fields.sous_ton = undertoneFromHex(color.hex); touched.add('code_hex'); touched.add('sous_ton'); }
+    if (color) { fields.couleur_principale = color.name || nameFromHex(color.hex); touched.add('couleur_principale'); }
+    return { fields, touched: [...touched] };
   }
 
   if (!relay?.url || !relay?.key) {
@@ -65,14 +103,31 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
           <div className="mb-4">
             <div className="text-[15px] font-semibold">{data.fields.nom || p.nom}</div>
             <div className="text-[13px] text-muted">
-              {[data.fields.marque, data.fields.prix_achat ? formatEUR(data.fields.prix_achat, 2) : p.prix ? `${p.prix} ${p.devise}` : null, data.fields.sous_categorie, data.fields.matiere, data.fields.couleur_principale].filter(Boolean).join(' · ')}
+              {[data.fields.marque, data.fields.prix_achat ? formatEUR(data.fields.prix_achat, 2) : p.prix ? `${p.prix} ${p.devise}` : 'prix non trouvé', data.fields.sous_categorie, data.fields.matiere, color?.name || data.fields.couleur_principale].filter(Boolean).join(' · ')}
             </div>
           </div>
+          {data.colors?.length > 1 && (
+            <div className="mb-4">
+              <p className="mb-2 text-[12px] text-muted">Ton coloris {color?.name ? `: ${color.name}` : ''}{recoloring && ' — recoloration…'}</p>
+              <div className="flex flex-wrap gap-2">
+                {data.colors.map((c) => (
+                  <button key={c.code} type="button" title={c.name || c.code} aria-label={c.name || `Coloris ${c.code}`} onClick={() => pickColor(c)}
+                    className={cx('h-9 w-9 overflow-hidden rounded-full border', color?.code === c.code ? 'border-ink ring-2 ring-ink ring-offset-1' : 'border-line')}
+                    style={{ background: c.hex || '#ccc' }}>
+                    {data.chipThumbs?.[c.code] && <img src={data.chipThumbs[c.code]} alt="" className="h-full w-full object-cover" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <p className="mb-3 text-[12px] text-muted">Choisis la photo de face (de préférence la pièce seule, à plat ou sur fond uni), puis éventuellement celle du dos.</p>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {thumbs.map((src, i) => (
               <div key={src} className={cx('overflow-hidden rounded-dr-md border', front === i ? 'border-ink ring-1 ring-ink' : back === i ? 'border-accent ring-1 ring-accent' : 'border-line')}>
-                <img src={src} alt="" className="aspect-[4/5] w-full bg-surface-2 object-contain" />
+                <div className="relative">
+                  <img src={src} alt="" className="aspect-[4/5] w-full bg-surface-2 object-contain" />
+                  {data.photos[i]?.kind === 'item' && <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 text-[10px] text-muted">{data.photos[i].recolored ? 'recolorée' : 'à plat'}</span>}
+                </div>
                 <div className="flex text-[11px]">
                   <button type="button" className={cx('flex-1 py-1.5', front === i ? 'bg-ink text-surface' : 'hover:bg-surface-2')} onClick={() => { setFront(i); if (back === i) setBack(null); }}>Face</button>
                   <button type="button" className={cx('flex-1 border-l border-line py-1.5', back === i ? 'bg-accent text-surface' : 'hover:bg-surface-2')} disabled={front === i} onClick={() => setBack(back === i ? null : i)}>Dos</button>
@@ -82,7 +137,7 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
           </div>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={onCancel}>Annuler</Button>
-            <Button onClick={() => onPick({ front: data.photos[front].blob, back: back != null ? data.photos[back].blob : null, fields: data.fields, touched: data.touched })}>
+            <Button disabled={recoloring} onClick={() => onPick({ front: data.photos[front].blob, back: back != null ? data.photos[back].blob : null, ...finalFields() })}>
               Continuer : détourage et fiche
             </Button>
           </div>

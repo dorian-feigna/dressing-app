@@ -8,6 +8,7 @@
 //    (mots-clés), lien d'achat. L'IA complète ensuite le reste à partir de la photo choisie.
 
 import { SOUS_CATEGORIES } from '../data/schema.js';
+import { colorFromUrl, findPrice, parseUniqlo, priceApiUrl, uniqloInfo } from './shops/uniqlo.js';
 
 export class ImportError extends Error {}
 
@@ -105,7 +106,7 @@ export function parseProductPage(html, pageUrl) {
       if (src && !/\.svg|sprite|logo|icon|pixel/i.test(src) && (w === 0 || w >= 300)) images.push(src);
     });
   }
-  const uniq = [...new Set(images.map(abs).filter((u) => u && /^https?:/.test(u)))].slice(0, 12);
+  const uniq = rankImages([...new Set(images.map(abs).filter((u) => u && /^https?:/.test(u)))]).slice(0, 12);
 
   return {
     nom: clean(textOf(product?.name) || meta('og:title', 'twitter:title') || doc.title),
@@ -142,15 +143,43 @@ const MOTS_CLES = [
 ];
 const MATIERES = ['laine mérinos', 'cachemire', 'mérinos', 'laine', 'coton biologique', 'coton', 'lin', 'soie', 'denim', 'cuir', 'daim', 'velours', 'polyester', 'viscose', 'élasthanne', 'nylon', 'polyamide', 'acrylique', 'tencel', 'lyocell'];
 
+const PUBLIC = /\b(pour\s+)?(unisexe|homme|femme|enfant|fille|garçon|garcon|bébé|men|women|unisex)\b/gi;
+/**
+ * Nom simple : « Blouson court (Col simple) pour Unisexe | UNIQLO FR » → « Blouson court ».
+ * Retire marque, boutique, parenthèses, public visé ; garde au plus 3 mots (4 si le 2e est « de », « à »…).
+ */
+export function simplifyName(raw, marque = '') {
+  let nom = String(raw || '');
+  if (marque && nom.toLowerCase().startsWith(marque.toLowerCase())) nom = nom.slice(marque.length).replace(/^[\s\-–|:]+/, '');
+  nom = nom.split(/\s[|–-]\s|\s\|/)[0]                 // « … - Marque | Boutique »
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')             // (Col simple), [Édition]
+    .replace(PUBLIC, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const words = nom.split(' ').filter(Boolean);
+  const keep = /^(de|à|en|au|aux|du|d')$/i.test(words[1] || '') || /^(de|à|en|au|aux|du)$/i.test(words[2] || '') ? 4 : 3;
+  nom = words.slice(0, keep).join(' ').replace(/\s(de|à|en|au|aux|du)$/i, '');
+  return clean(nom.charAt(0).toUpperCase() + nom.slice(1)).slice(0, 40);
+}
+
+/** Classe les photos : produit seul / à plat d'abord, photos portées ensuite (score par motif d'URL). */
+export function rankImages(urls) {
+  const score = (u) => {
+    const s = u.toLowerCase();
+    let v = 0;
+    if (/\/item\/|packshot|flat|still|product[-_]?only|_pack|cutout|ghost/.test(s)) v += 3;
+    if (/[_-](f|front|1)[._-]|face/.test(s)) v += 1;
+    if (/\/sub\/|model|look|worn|lifestyle|editorial|campaign|porte|_mod/.test(s)) v -= 2;
+    return v;
+  };
+  return urls.map((u, i) => ({ u, i, v: score(u) })).sort((a, b) => b.v - a.v || a.i - b.i).map((x) => x.u);
+}
+
 /** Valeurs de fiche déduites de la page + liste des champs à protéger de l'analyse IA. */
 export function productToGarment(p) {
   const fields = {}, touched = [];
   const put = (k, v) => { if (v !== '' && v != null) { fields[k] = v; touched.push(k); } };
   const marque = p.marque && !/^(www\.|https?:)/i.test(p.marque) ? p.marque : '';
-  let nom = p.nom;
-  if (marque && nom.toLowerCase().startsWith(marque.toLowerCase())) nom = nom.slice(marque.length).replace(/^[\s\-–|:]+/, '');
-  nom = nom.split(/\s[|–-]\s/)[0]; // « Pull col rond - Marque | Boutique » → « Pull col rond »
-  put('nom', clean(nom).slice(0, 90));
+  put('nom', simplifyName(p.nom, marque));
   put('marque', marque);
   put('lien_achat', p.url);
   if (p.prix && (!p.devise || /EUR|€/i.test(p.devise))) put('prix_achat', Math.round(p.prix * 100) / 100);
@@ -165,27 +194,73 @@ export function productToGarment(p) {
   return { fields, touched };
 }
 
-/** Lit la page produit via le relais, puis télécharge les vignettes (4 en parallèle). */
-export async function importProduct(relay, url, { onStatus } = {}) {
-  onStatus?.('Lecture de la page…');
-  const res = await relayFetch(relay, url);
-  const finalUrl = res.headers.get('X-Final-Url') || url;
-  const product = parseProductPage(await res.text(), finalUrl);
-  if (!product.images.length) throw new ImportError('Aucune photo trouvée sur cette page : ajoute la photo depuis ta galerie.');
-  onStatus?.('Téléchargement des photos…');
-  const blobs = [];
-  for (let i = 0; i < product.images.length; i += 4) {
-    const batch = await Promise.all(product.images.slice(i, i + 4).map(async (u) => {
+async function download(relay, urls, extra = () => ({})) {
+  const out = [];
+  for (let i = 0; i < urls.length; i += 4) {
+    const batch = await Promise.all(urls.slice(i, i + 4).map(async (u) => {
       try {
         const r = await relayFetch(relay, u);
         const b = await r.blob();
-        return b.type.startsWith('image/') && b.size > 3000 ? { url: u, blob: b } : null;
+        return b.type.startsWith('image/') && b.size > 3000 ? { url: u, blob: b, ...extra(u) } : null;
       } catch { return null; }
     }));
-    blobs.push(...batch.filter(Boolean));
+    out.push(...batch.filter(Boolean));
   }
-  if (!blobs.length) throw new ImportError('Photos inaccessibles via le relais : ajoute la photo depuis ta galerie.');
-  return { product, photos: blobs, ...productToGarment(product) };
+  return out;
+}
+
+/**
+ * Lit la page produit via le relais, puis télécharge les photos.
+ * @param findPriceAI facultatif (url) → { prix, devise } | null : dernier recours quand aucun prix n'est lu
+ * @returns { product, photos[{url, blob, color?, kind?}], colors[{code, name, chip, item, chipBlob?}], selectedColor, fields, touched }
+ */
+export async function importProduct(relay, url, { onStatus, findPriceAI } = {}) {
+  onStatus?.('Lecture de la page…');
+  const res = await relayFetch(relay, url);
+  const finalUrl = res.headers.get('X-Final-Url') || url;
+  const html = await res.text();
+  const product = parseProductPage(html, finalUrl);
+  let photos = [], colors = [], selectedColor = null;
+
+  const uq = uniqloInfo(finalUrl) || uniqloInfo(url);
+  if (uq) {
+    const parsed = parseUniqlo(html, uq);
+    colors = parsed.colors;
+    product.marque = product.marque || 'UNIQLO';
+    selectedColor = colorFromUrl(url) || colorFromUrl(finalUrl);
+    if (!colors.some((c) => c.code === selectedColor)) selectedColor = colors[0]?.code || null;
+    onStatus?.('Téléchargement des photos (à plat, coloris, portées)…');
+    const [items, chips, subs] = await Promise.all([
+      download(relay, colors.map((c) => c.item), (u) => ({ kind: 'item', color: colors.find((c) => c.item === u)?.code })),
+      download(relay, colors.map((c) => c.chip), (u) => ({ color: colors.find((c) => c.chip === u)?.code })),
+      download(relay, parsed.sub, () => ({ kind: 'sub' })),
+    ]);
+    chips.forEach((ch) => { const c = colors.find((x) => x.code === ch.color); if (c) c.chipBlob = ch.blob; });
+    // Photo à plat du coloris choisi d'abord, autres photos à plat, puis photos portées
+    items.sort((a, b) => (b.color === selectedColor) - (a.color === selectedColor));
+    photos = [...items, ...subs];
+    if (!product.prix) {
+      onStatus?.('Lecture du prix…');
+      try {
+        const r = await relayFetch(relay, priceApiUrl(uq));
+        const pr = findPrice(await r.json());
+        if (pr) Object.assign(product, pr);
+      } catch { /* API indisponible ou format changé : on passe au secours */ }
+    }
+  }
+  if (!photos.length) {
+    if (!product.images.length) throw new ImportError('Aucune photo trouvée sur cette page : ajoute la photo depuis ta galerie.');
+    onStatus?.('Téléchargement des photos…');
+    photos = await download(relay, product.images);
+  }
+  if (!photos.length) throw new ImportError('Photos inaccessibles via le relais : ajoute la photo depuis ta galerie.');
+  if (!product.prix && findPriceAI) {
+    onStatus?.('Prix introuvable sur la page : lecture par Gemini…');
+    try { const pr = await findPriceAI(finalUrl); if (pr?.prix) Object.assign(product, pr); } catch { /* sans prix */ }
+  }
+  const sel = colors.find((c) => c.code === selectedColor);
+  if (sel?.name) product.couleur = sel.name;
+  return { product, photos, colors, selectedColor, ...productToGarment(product) };
 }
 
 /** Premier lien http(s) d'un texte partagé (« Regarde ce pull https://… »). */

@@ -1,12 +1,13 @@
-// Orchestrateur IA — résilience face aux surcharges (503), quotas (429) et pannes :
-//   1. Gemini, modèle principal : jusqu'à 3 nouvelles tentatives à délai croissant (1,5 s → 4 s → 9 s,
-//      ou le délai « Retry-After » imposé par le serveur) ;
-//   2. Gemini, modèles de secours (autres Flash / Flash-Lite), une tentative chacun ;
+// Orchestrateur IA — résilience face aux surcharges (503), quotas (429) et pannes, sans attente :
+//   1. Gemini, modèle principal : une tentative ;
+//   2. au premier échec transitoire, bascule IMMÉDIATE sur les modèles de secours (Flash-Lite…),
+//      une tentative chacun ;
 //   3. fournisseur secondaire compatible OpenAI (OpenRouter / Groq), s'il est configuré.
+// (withRetry reste disponible pour un appel isolé ; la chaîne ne l'utilise plus avec des délais.)
 // Une erreur définitive (clé invalide, 4xx hors 429) arrête la chaîne du fournisseur concerné.
 // Toutes les étapes sont journalisées via onStatus pour rester visibles dans l'interface.
 
-import { AIError, geminiGenerate } from './gemini.js';
+import { AIError, geminiGenerate, parseJsonLoose } from './gemini.js';
 import { compatGenerate } from './openaiCompat.js';
 import { blobToBase64 } from '../lib/image.js';
 import { CATEGORIES, COUPES, MOTIFS, SAISONS, SOUS_CATEGORIES, sanitizeGarment } from '../data/schema.js';
@@ -40,7 +41,7 @@ export async function withRetry(fn, { delays = RETRY_DELAYS, onRetry, signal } =
  * Appel IA unifié.
  * @returns {{ data, provider, model }}
  */
-export async function callAI(settings, { system, text, images = [], json = true, temperature = 0.6, onStatus, signal }) {
+export async function callAI(settings, { system, text, images = [], json = true, temperature = 0.6, onStatus, signal, tools = null, geminiOnly = false }) {
   const errors = [];
   const g = settings.gemini;
   if (g.apiKey) {
@@ -48,14 +49,8 @@ export async function callAI(settings, { system, text, images = [], json = true,
     for (let i = 0; i < models.length; i++) {
       const model = models[i];
       try {
-        const data = await withRetry(
-          () => geminiGenerate({ apiKey: g.apiKey, model, system, text, images, json, temperature, signal }),
-          {
-            delays: i === 0 ? RETRY_DELAYS : [], // le modèle principal a droit aux nouvelles tentatives
-            signal,
-            onRetry: ({ attempt, delay, error }) => onStatus?.(`${error.message} Nouvel essai ${attempt}/${RETRY_DELAYS.length} dans ${Math.round(delay / 1000)} s…`),
-          },
-        );
+        // Une seule tentative par modèle : au premier échec, on passe au suivant sans attendre
+        const data = await geminiGenerate({ apiKey: g.apiKey, model, system, text, images, json, temperature, signal, tools });
         return { data, provider: 'gemini', model };
       } catch (e) {
         if (e.name === 'AbortError') throw e;
@@ -66,10 +61,10 @@ export async function callAI(settings, { system, text, images = [], json = true,
     }
   }
   const s2 = settings.secondaire;
-  if (s2?.enabled && s2.apiKey) {
+  if (!geminiOnly && s2?.enabled && s2.apiKey) {
     onStatus?.(`Bascule sur ${s2.model || 'le fournisseur secondaire'}…`);
     try {
-      const data = await withRetry(() => compatGenerate(s2, { system, text, images, json, temperature, signal }), { delays: [2000], signal });
+      const data = await compatGenerate(s2, { system, text, images, json, temperature, signal });
       return { data, provider: 'secondaire', model: s2.model };
     } catch (e) {
       if (e.name === 'AbortError') throw e;
@@ -91,7 +86,7 @@ export async function analyzeGarment(settings, blob, { onStatus, signal } = {}) 
   const sousCats = Object.entries(SOUS_CATEGORIES).map(([c, l]) => `${c} : ${l.join(', ')}`).join(' | ');
   const text = `Analyse ce vêtement détouré et renvoie UNIQUEMENT un objet JSON avec ces clés :
 {
-  "nom": "nom court et précis en français (type + détail distinctif, sans la couleur)",
+  "nom": "nom simple en français, 2 à 3 mots maximum (ex. « Blouson court », « Pull col rond »), sans couleur, marque ni public visé",
   "categorie": un parmi ${JSON.stringify(CATEGORIES)},
   "sous_categorie": suggestion parmi (${sousCats}) ou autre terme précis,
   "couleur_principale": "nom de couleur en français (ex. Bleu marine, Écru, Camel)",
@@ -116,4 +111,24 @@ Si un attribut est incertain, donne l'hypothèse la plus probable : ne laisse au
 export async function suggestOutfits(settings, { system, userPrompt, inspirationBlob, onStatus, signal }) {
   const images = inspirationBlob ? [await imageInput(inspirationBlob)] : [];
   return callAI(settings, { system, text: userPrompt, images, temperature: 0.7, onStatus, signal });
+}
+
+/**
+ * Prix d'une page produit lu par Gemini (outil url_context : Gemini ouvre la page lui-même).
+ * Une seule requête, utilisée seulement quand la lecture locale n'a trouvé aucun prix.
+ * @returns {{ prix: number, devise: string } | null}
+ */
+export async function priceFromUrl(settings, url, { signal } = {}) {
+  if (!settings?.gemini?.apiKey) return null;
+  const { data } = await callAI(settings, {
+    text: `Ouvre cette page produit et donne son prix de vente actuel : ${url}\nRéponds uniquement en JSON : {"prix": nombre ou null, "devise": "EUR"}`,
+    json: false, // le mode JSON strict n'est pas compatible avec les outils
+    tools: [{ url_context: {} }],
+    geminiOnly: true,
+    temperature: 0,
+    signal,
+  });
+  const out = parseJsonLoose(data);
+  const prix = Number(String(out?.prix ?? '').replace(',', '.'));
+  return Number.isFinite(prix) && prix > 0 ? { prix, devise: out.devise || 'EUR' } : null;
 }

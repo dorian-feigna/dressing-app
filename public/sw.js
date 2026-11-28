@@ -7,7 +7,7 @@
 //  • API GitHub, Gemini, Open-Meteo : JAMAIS mis en cache ici (données personnelles / authentifiées) ;
 //    le hors-ligne de ces données est géré par l'application (localStorage + IndexedDB).
 
-const VERSION = 'v5';
+const VERSION = 'v6';
 const APP_CACHE = `dressing-app-${VERSION}`;
 const MODEL_CACHE = 'dressing-models';
 const PRECACHE = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];

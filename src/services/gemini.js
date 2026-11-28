@@ -39,13 +39,14 @@ export function parseJsonLoose(text) {
  * Un appel generateContent.
  * @param images [{ mime, base64 }]
  */
-export async function geminiGenerate({ apiKey, model, system, text, images = [], json = true, temperature = 0.6, signal }) {
+export async function geminiGenerate({ apiKey, model, system, text, images = [], json = true, temperature = 0.6, signal, tools = null }) {
   if (!apiKey) throw new AIError('Aucune clé Gemini configurée.', 401);
   const parts = [{ text }, ...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.base64 } }))];
   const body = {
     contents: [{ role: 'user', parts }],
     generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) },
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+    ...(tools ? { tools } : {}), // ex. [{ url_context: {} }] : Gemini lit lui-même une page web
   };
   let res;
   try {

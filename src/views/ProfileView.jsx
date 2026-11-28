@@ -1,8 +1,9 @@
-// Profil : corps du modèle 3D (sexe, morphologie) + colorimétrie personnelle (12 saisons).
+// Profil : mannequin pixel art (sexe, morphologie, avatar) + colorimétrie personnelle (12 saisons).
+// L'avatar reprend les couleurs prélevées par l'analyse (peau, cheveux, yeux) tant qu'elles ne sont pas réglées.
 // La photo du visage reste UNIQUEMENT sur cet appareil (IndexedDB) : seules les trois couleurs prélevées
 // et le résultat de l'analyse sont enregistrés dans profil.json.
 
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { idbDel, idbGet, idbSet } from '../data/idb.js';
 import { downscaleBlob, blobToCanvas } from '../lib/image.js';
@@ -10,14 +11,13 @@ import { rgbToHex } from '../lib/color.js';
 import { todayISO } from '../lib/format.js';
 import { SAISONS_COULEUR, STATUT_LABEL, analyzeColorimetry, colorMatch, nearFace } from '../services/colorimetry.js';
 import { MorphoControls } from '../components/MorphoControls.jsx';
-import { FINITIONS } from '../data/profile.js';
+import { AvatarControls } from '../components/AvatarControls.jsx';
+import { PixelMannequin } from '../components/PixelMannequin.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
-import { Button, SectionTitle, Segmented, Select, Spinner, Swatch, cx } from '../components/ui.jsx';
+import { Button, SectionTitle, Segmented, Select, Swatch, cx } from '../components/ui.jsx';
 import { IconCamera, IconTrash } from '../components/Icons.jsx';
 
-const Mannequin3D = lazy(() => import('../components/Mannequin3D.jsx'));
 const FACE_KEY = 'dressing:photo-visage';
-const NO_IMAGE = async () => null;
 const ZONES = [
   { value: 'peau', label: 'Peau', hint: 'Joue ou front, hors zone brillante ou ombrée' },
   { value: 'cheveux', label: 'Cheveux', hint: 'Mèche bien éclairée, près des racines' },
@@ -28,21 +28,24 @@ const DEFAUT = { peau: '#D9B49A', cheveux: '#4A3527', yeux: '#5C4A3A' };
 export function ProfileView() {
   const { profil, updateProfil, notify, garments } = useDressing();
   const colo = profil.colorimetrie;
-  const body = useMemo(() => ({ ...profil.morphologie }), [profil.morphologie]);
 
   return (
     <div>
-      <SectionTitle kicker="Profil" title="Silhouette & colorimétrie" />
+      <SectionTitle kicker="Profil" title="Mannequin & colorimétrie" />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
         <section className="dr-card min-w-0 p-5">
-          <h2 className="mb-4 text-[15px] font-semibold">Corps du mannequin 3D</h2>
-          <div className="dr-stage mb-5 h-[340px] overflow-hidden rounded-dr-lg border border-line">
-            <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
-              <Mannequin3D morpho={body} sexe={profil.sexe} finition={profil.finition || FINITIONS[0].color} pieces={[]}
-                getImageUrl={NO_IMAGE} className="h-full w-full cursor-grab active:cursor-grabbing" />
-            </Suspense>
+          <h2 className="mb-4 text-[15px] font-semibold">Mon mannequin</h2>
+          <PixelMannequin profil={profil} className="mb-5 overflow-hidden rounded-dr-lg border border-line" />
+          <div className="space-y-6">
+            <div>
+              <div className="dr-label mb-3">Avatar</div>
+              <AvatarControls profil={profil} onChange={updateProfil} />
+            </div>
+            <div>
+              <div className="dr-label mb-3">Morphologie</div>
+              <MorphoControls profil={profil} onChange={updateProfil} />
+            </div>
           </div>
-          <MorphoControls profil={profil} onChange={updateProfil} />
         </section>
 
         <section className="min-w-0 space-y-6">

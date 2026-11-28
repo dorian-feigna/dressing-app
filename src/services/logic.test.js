@@ -100,29 +100,6 @@ describe('statistiques', () => {
   });
 });
 
-import { templateFor } from '../three/garments3d.js';
-
-describe('patrons 3D', () => {
-  it('choisit le bon patron selon la catégorie', () => {
-    // Hauts et bas : forme de base du catalogue, déduite si la fiche n'en a pas
-    expect(templateFor(G.vet_003)).toMatchObject({ kind: 'forme', forme: { id: 'tshirt', manches: 'courtes' } });
-    expect(templateFor(G.vet_001)).toMatchObject({ kind: 'forme', forme: { id: 'pull-rond', manches: 'longues' } });
-    expect(templateFor({ ...G.vet_001, forme: 'pull-roule' }).forme.id).toBe('pull-roule');
-    expect(templateFor({ ...G.vet_001, forme: 'slim' }).forme.id).toBe('pull-rond'); // forme d'une autre catégorie ignorée
-    // Les ourlets dépendent des repères du corps (procédural ou modèle homme / femme)
-    const L = { crotch: 0.468, knee: 0.3, ankle: 0.06 };
-    const manteau = templateFor(G.vet_009), veste = templateFor(G.vet_010);
-    expect(manteau).toMatchObject({ kind: 'veste', long: true });
-    expect(manteau.hem(L)).toBeCloseTo(0.3);
-    expect(veste.hem(L)).toBeCloseTo(0.45);
-    expect(templateFor(G.vet_006)).toMatchObject({ kind: 'forme', forme: { id: 'droit' } });
-    expect(templateFor(G.vet_011)).toMatchObject({ kind: 'chaussures' });
-    expect(templateFor(G.vet_014)).toMatchObject({ kind: 'echarpe' });
-    expect(templateFor({ categorie: 'Bas', sous_categorie: 'Jupe' }).forme.famille).toBe('jupe');
-    expect(templateFor({ categorie: 'Accessoires', sous_categorie: 'Montre' })).toBeNull();
-  });
-});
-
 import { FORMES, LONGUEURS, inferForme } from '../data/formes.js';
 
 describe('formes de base', () => {

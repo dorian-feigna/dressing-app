@@ -34,12 +34,11 @@ const VIEWS = {
   reglages: { label: 'Réglages', Comp: L.reglages, icon: IconSettings },
 };
 
-/** Précharge toutes les vues (et le module 3D) quand le navigateur est inactif. */
+/** Précharge toutes les vues quand le navigateur est inactif. */
 function prefetchViews() {
   const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1500));
   idle(() => {
     Object.values(LOADERS).forEach((load) => load().catch(() => {}));
-    import('./components/Mannequin3D.jsx').catch(() => {});
     import('./components/RetouchEditor.jsx').catch(() => {});
   });
 }
@@ -139,7 +138,9 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
             </div>
           </div>
         )}
-        {status === 'error' && view === 'reglages' && <div className="mt-10"><SettingsView /></div>}
+        {status === 'error' && view === 'reglages' && (
+          <Suspense fallback={null}><div className="mt-10"><L.reglages navigate={navigate} params={params} /></div></Suspense>
+        )}
         {status === 'ready' && (
           <Suspense fallback={<div className="flex justify-center py-24"><Spinner className="h-5 w-5" /></div>}>
             <div key={view} className="dr-fade"><Comp navigate={navigate} params={params} /></div>

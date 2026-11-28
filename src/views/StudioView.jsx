@@ -10,7 +10,8 @@ import { formatDateShort, todayISO } from '../lib/format.js';
 import { BoardCanvas, autoLayout, exportBoard } from '../components/BoardCanvas.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { OutfitCollage, RuleBadges } from '../components/Outfit.jsx';
-import { Button, Chip, Empty, Field, IconButton, SectionTitle, Select, cx } from '../components/ui.jsx';
+import { Button, Chip, Empty, Field, IconButton, SectionTitle, Segmented, Select, cx } from '../components/ui.jsx';
+import { PixelMannequin } from '../components/PixelMannequin.jsx';
 import { IconDown, IconDownload, IconHeart, IconLayers, IconPlus, IconTrash, IconUp } from '../components/Icons.jsx';
 
 const SOURCES = { manuel: 'Manuel', regles: 'Règles', 'ia-gemini': 'Gemini', 'ia-claude': 'Claude' };
@@ -23,6 +24,7 @@ export function StudioView({ params, navigate }) {
   const [selected, setSelected] = useState(null);
   const [cat, setCat] = useState('Hauts');
   const [filterSource, setFilterSource] = useState('');
+  const [stage, setStage] = useState('planche'); // planche flat-lay | mannequin pixel art
 
   function load(outfit) {
     const items = outfit.vetements.map((id) => garmentsById[id]).filter(Boolean);
@@ -106,7 +108,12 @@ export function StudioView({ params, navigate }) {
         {/* Plateau */}
         <div className="order-1 min-w-0 lg:order-2">
           <div className="mx-auto max-w-[560px]">
-            <BoardCanvas layers={layers} onChange={setLayers} garmentsById={garmentsById} selectedId={selected} onSelect={setSelected} />
+            <div className="mb-3 flex justify-center">
+              <Segmented value={stage} onChange={setStage} options={[{ value: 'planche', label: 'Planche' }, { value: 'mannequin', label: 'Mannequin' }]} />
+            </div>
+            {stage === 'planche'
+              ? <BoardCanvas layers={layers} onChange={setLayers} garmentsById={garmentsById} selectedId={selected} onSelect={setSelected} />
+              : <PixelMannequin pieces={items} profil={profil} className="rounded-dr-lg border border-line" />}
             <div className="mt-3 flex flex-wrap items-center gap-1">
               <IconButton label="Monter le calque" onClick={() => reorder(1)} disabled={!sel}><IconUp size={18} /></IconButton>
               <IconButton label="Descendre le calque" onClick={() => reorder(-1)} disabled={!sel}><IconDown size={18} /></IconButton>

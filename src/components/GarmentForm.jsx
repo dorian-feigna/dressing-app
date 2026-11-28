@@ -9,8 +9,8 @@ import { Button, Chip, Field, Select, Spinner } from './ui.jsx';
 
 const FormePreview = lazy(() => import('./FormePreview.jsx').then((m) => ({ default: m.FormePreview })));
 
-/** previewImageUrl : résolveur d'images pour l'aperçu 3D d'une pièce non enregistrée (écran d'ajout). */
-export function GarmentForm({ value, onChange, previewImageUrl }) {
+/** Fiche technique ; l'aperçu dessine la pièce sur le mannequin pixel art (sans photo). */
+export function GarmentForm({ value, onChange }) {
   const [preview, setPreview] = useState(false);
   const formes = formesDe(value.categorie);
   const auto = FORMES_PAR_ID[inferForme(value)];
@@ -48,28 +48,28 @@ export function GarmentForm({ value, onChange, previewImageUrl }) {
       <Field label="Matière"><input className="dr-input" value={value.matiere} onChange={(e) => set('matiere')(e.target.value)} placeholder="Laine mérinos" /></Field>
       <Field label="Coupe"><Select value={value.coupe} onChange={set('coupe')} options={COUPES} /></Field>
       {formes.length === 0 && value.categorie === 'Vestes & Manteaux' && (
-        <Field label="Aperçu 3D" className="col-span-2">
-          <Button variant="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Masquer' : 'Aperçu 3D'}</Button>
+        <Field label="Aperçu sur le mannequin" className="col-span-2">
+          <Button variant="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Masquer' : 'Aperçu'}</Button>
           {preview && (
             <div className="mt-3">
               <Suspense fallback={<div className="flex h-[340px] items-center justify-center"><Spinner /></div>}>
-                <FormePreview garment={value} getImageUrl={previewImageUrl} />
+                <FormePreview garment={value} />
               </Suspense>
             </div>
           )}
         </Field>
       )}
       {formes.length > 0 && (
-        <Field label="Forme 3D" className="col-span-2" hint={`Forme de base du vêtement sur le mannequin. Automatique : déduite de la sous-catégorie, du nom et de la coupe${auto ? ` (${auto.label})` : ''}.`}>
+        <Field label="Forme" className="col-span-2" hint={`Forme de base du vêtement sur le mannequin. Automatique : déduite de la sous-catégorie, du nom et de la coupe${auto ? ` (${auto.label})` : ''}.`}>
           <div className="flex gap-2">
             <Select className="flex-1" value={value.forme || ''} onChange={(v) => onChange({ ...value, forme: v || null })}
               options={[{ value: '', label: `Automatique${auto ? ` — ${auto.label}` : ''}` }, ...formes.map((f) => ({ value: f.id, label: `${f.label} — ${f.description}` }))]} />
-            <Button variant="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Masquer' : 'Aperçu 3D'}</Button>
+            <Button variant="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Masquer' : 'Aperçu'}</Button>
           </div>
           {preview && (
             <div className="mt-3">
               <Suspense fallback={<div className="flex h-[340px] items-center justify-center"><Spinner /></div>}>
-                <FormePreview garment={value} getImageUrl={previewImageUrl} />
+                <FormePreview garment={value} />
               </Suspense>
             </div>
           )}
@@ -80,7 +80,7 @@ export function GarmentForm({ value, onChange, previewImageUrl }) {
         const opt = (list, key) => [{ value: '', label: `Automatique — ${list.find((o) => o.value === det.auto[key])?.label || ''}` }, ...list];
         return (
           <>
-            <Field label="Longueur" hint="Détail de construction 3D."><Select value={value.longueur || ''} onChange={set('longueur')} options={opt(LONGUEURS_PIECE, 'longueur')} /></Field>
+            <Field label="Longueur" hint="Détail de construction (dessin du mannequin)."><Select value={value.longueur || ''} onChange={set('longueur')} options={opt(LONGUEURS_PIECE, 'longueur')} /></Field>
             <Field label="Col"><Select value={value.col || ''} onChange={set('col')} options={opt(COLS, 'col')} /></Field>
             <Field label="Fermeture"><Select value={value.fermeture || ''} onChange={set('fermeture')} options={opt(FERMETURES, 'fermeture')} /></Field>
             <Field label="Poignets"><Select value={value.poignets || ''} onChange={set('poignets')} options={opt(POIGNETS, 'poignets')} /></Field>

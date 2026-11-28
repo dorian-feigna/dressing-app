@@ -1,11 +1,12 @@
 // Essayage virtuel.
-//  • Mode Basique (illimité, local) : mannequin 3D paramétrable (Three.js) habillé de patrons 3D de vêtements
-//    texturés avec les photos de face et de dos, orientable à 360°.
+//  • Mode Mannequin (illimité, local, instantané) : figurine pixel art Face et Dos (engine/), habillée par la
+//    bibliothèque de patrons d'après les fiches (catégorie, forme, coupe, col, fermeture, couleur, motif) ;
+//    avatar relié à la Colorimétrie (carnation, cheveux, yeux) et réglable (coiffure, pilosité).
 //  • Mode Pro (photoréaliste, 0 €) : pack prêt à l'emploi — planche PNG des pièces + photo de référence
 //    (stockée uniquement sur l'appareil) + prompt optimisé pour Gemini (abonnement Gemini Plus) ou un espace
 //    Hugging Face gratuit (IDM-VTON).
 
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { idbDel, idbGet, idbSet } from '../data/idb.js';
 import { downloadBlob } from '../lib/image.js';
@@ -16,25 +17,22 @@ import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { RuleBadges } from '../components/Outfit.jsx';
 import { MorphoControls, Slider } from '../components/MorphoControls.jsx';
-import { FINITIONS } from '../data/profile.js';
-import { Button, Empty, IconButton, SectionTitle, Segmented, Spinner, cx } from '../components/ui.jsx';
-import { IconCopy, IconDownload, IconExternal, IconImage, IconShare, IconZoomFit } from '../components/Icons.jsx';
-
-// Three.js n'est chargé qu'à l'ouverture de la cabine (≈ 600 Ko)
-const Mannequin3D = lazy(() => import('../components/Mannequin3D.jsx'));
+import { AvatarControls } from '../components/AvatarControls.jsx';
+import { PixelMannequin } from '../components/PixelMannequin.jsx';
+import { Button, Empty, IconButton, SectionTitle, Segmented, cx } from '../components/ui.jsx';
+import { IconCopy, IconDownload, IconExternal, IconImage, IconShare } from '../components/Icons.jsx';
 
 export function TryOnView({ params }) {
   const { garmentsById, profil, updateProfil, getImageUrl, notify } = useDressing();
   const morpho = profil.morphologie;
   const [mode, setMode] = useState('basique');
   const [ids, setIds] = useState(params?.vetements || []);
-  const [adjust, setAdjust] = useState({}); // { [id]: { ampleur, longueur } } en fractions de la hauteur
+  const [adjust, setAdjust] = useState({}); // { [id]: { ampleur, longueur } } en pixels (≈ cm)
   const [selected, setSelected] = useState(null);
   const [picker, setPicker] = useState(false);
+  const [panel, setPanel] = useState('avatar');
   const viewer = useRef(null);
   const pieces = useMemo(() => ids.map((id) => garmentsById[id]).filter(Boolean), [ids, garmentsById]);
-  const body = useMemo(() => ({ taille: morpho.taille, epaules: morpho.epaules, tour_taille: morpho.tour_taille, hanches: morpho.hanches }),
-    [morpho.taille, morpho.epaules, morpho.tour_taille, morpho.hanches]);
 
   useEffect(() => { if (selected && !ids.includes(selected)) setSelected(null); }, [ids, selected]);
 
@@ -44,7 +42,7 @@ export function TryOnView({ params }) {
   return (
     <div>
       <SectionTitle kicker="Cabine" title="Essayage virtuel"
-        action={<Segmented value={mode} onChange={setMode} options={[{ value: 'basique', label: 'Mannequin 3D' }, { value: 'pro', label: 'Photoréaliste' }]} />} />
+        action={<Segmented value={mode} onChange={setMode} options={[{ value: 'basique', label: 'Mannequin' }, { value: 'pro', label: 'Photoréaliste' }]} />} />
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Button variant="secondary" onClick={() => setPicker(true)}>Choisir les pièces ({pieces.length})</Button>
@@ -53,17 +51,11 @@ export function TryOnView({ params }) {
 
       {mode === 'basique' ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="dr-stage relative overflow-hidden rounded-dr-xl border border-line">
-            <Suspense fallback={<div className="flex h-[70vh] items-center justify-center"><Spinner className="h-6 w-6" /></div>}>
-              <Mannequin3D ref={viewer} morpho={body} sexe={profil.sexe} finition={profil.finition || FINITIONS[0].color} pieces={pieces} adjustments={adjust}
-                getImageUrl={getImageUrl} className="h-[68vh] min-h-[460px] w-full cursor-grab active:cursor-grabbing" />
-            </Suspense>
-            <div className="absolute right-3 top-3 flex gap-1">
-              <IconButton label="Recentrer la vue" className="dr-glass" onClick={() => viewer.current?.resetView()}><IconZoomFit size={17} /></IconButton>
-              <IconButton label="Exporter en PNG" className="dr-glass" disabled={!pieces.length}
-                onClick={async () => downloadBlob(await viewer.current.exportPNG(), 'essayage-3d.png')}><IconDownload size={17} /></IconButton>
+          <div className="relative overflow-hidden rounded-dr-xl border border-line">
+            <PixelMannequin ref={viewer} pieces={pieces} profil={profil} adjustments={adjust} className="min-h-[420px]" />
+            <div className="absolute right-3 top-3">
+              <IconButton label="Exporter en PNG" className="dr-glass" onClick={async () => downloadBlob(await viewer.current.exportPNG(), 'essayage.png')}><IconDownload size={17} /></IconButton>
             </div>
-            <p className="pointer-events-none absolute bottom-3 left-0 right-0 text-center text-[11px] text-faint">Glisser pour tourner à 360° · molette ou pincement pour zoomer</p>
           </div>
 
           <div className="space-y-4">
@@ -80,17 +72,17 @@ export function TryOnView({ params }) {
                 </div>
                 {selected ? (
                   <>
-                    <Slider label="Ampleur" value={adj.ampleur} min={-0.008} max={0.04} step={0.001} onChange={(v) => setAdj('ampleur', v)} format={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 178)} cm`} />
-                    <Slider label="Longueur" value={adj.longueur} min={-0.12} max={0.12} step={0.002} onChange={(v) => setAdj('longueur', v)} format={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 178)} cm`} />
+                    <Slider label="Ampleur" value={adj.ampleur} min={-1} max={6} step={0.5} onChange={(v) => setAdj('ampleur', v)} format={(v) => `${v >= 0 ? '+' : ''}${v} cm`} />
+                    <Slider label="Longueur" value={adj.longueur} min={-20} max={20} step={1} onChange={(v) => setAdj('longueur', v)} format={(v) => `${v >= 0 ? '+' : ''}${v} cm`} />
                     <Button variant="ghost" size="sm" onClick={() => setAdjust((a) => ({ ...a, [selected]: { ampleur: 0, longueur: 0 } }))}>Réinitialiser cette pièce</Button>
                   </>
-                ) : <p className="text-[12px] text-muted">Sélectionne une pièce pour ajuster son ampleur ou sa longueur. Les pièces sans photo de dos utilisent leur tissu au dos.</p>}
+                ) : <p className="text-[12px] text-muted">Sélectionne une pièce pour ajuster son ampleur ou sa longueur.</p>}
               </div>
             )}
 
             <div className="dr-card space-y-4 p-4">
-              <div className="text-[13px] font-semibold">Morphologie</div>
-              <MorphoControls profil={profil} onChange={updateProfil} />
+              <Segmented value={panel} onChange={setPanel} className="w-full justify-between" options={[{ value: 'avatar', label: 'Avatar' }, { value: 'morpho', label: 'Morphologie' }]} />
+              {panel === 'avatar' ? <AvatarControls profil={profil} onChange={updateProfil} /> : <MorphoControls profil={profil} onChange={updateProfil} />}
             </div>
             {!pieces.length && <p className="text-[12px] text-muted">Choisis des pièces pour habiller le mannequin.</p>}
           </div>

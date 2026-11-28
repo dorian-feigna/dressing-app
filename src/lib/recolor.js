@@ -69,3 +69,36 @@ export async function chipColor(blob) {
   const n = data.length / 4;
   return rgbToHex(s.map((v) => Math.round(v / n)));
 }
+
+/**
+ * Photo « à plat » (référence de coupe) ou photo portée ? Indices, sans IA :
+ *  • un mannequin est coupé par le cadre : le vêtement + corps touche le bord haut ou bas ;
+ *  • une partie seulement des pixels a une teinte de peau (visage, mains) — un vêtement
+ *    entièrement marron ou camel n'est donc pas pris pour de la peau.
+ * @returns {{ flat: boolean, edge: number, skin: number }}
+ */
+export function photoKind(data, w, h) {
+  const m = garmentMask(data, w, h);
+  let n = 0, skin = 0, top = 0, bottom = 0;
+  for (let i = 0; i < m.length; i++) {
+    if (!m[i]) continue;
+    n++;
+    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+    if (r > 95 && g > 40 && b > 20 && r > g && r > b && r - Math.min(g, b) > 15 && Math.abs(r - g) > 15) skin++;
+  }
+  for (let x = 0; x < w; x++) { top += m[x]; bottom += m[(h - 1) * w + x]; }
+  const edge = Math.max(top, bottom) / w;
+  const skinRatio = n ? skin / n : 0;
+  return { flat: n > 0 && edge < 0.08 && !(skinRatio > 0.03 && skinRatio < 0.5), edge, skin: skinRatio };
+}
+
+/** Analyse rapide d'une photo (réduite à 160 px). */
+export async function classifyBlob(blob) {
+  const src = await blobToCanvas(blob);
+  const k = Math.min(1, 160 / Math.max(src.width, src.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k));
+  const ctx = c.getContext('2d');
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  return photoKind(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+}

@@ -1,8 +1,9 @@
-// Hook météo : géolocalisation de l'appareil, ou ville choisie manuellement si refusée / préférée.
+// Hook météo : géolocalisation de l'appareil (+ nom de la ville par géocodage inverse), ou ville choisie
+// manuellement si refusée / préférée. Prévisions sur 16 jours (Open-Meteo, gratuit, sans clé).
 
 import { useCallback, useEffect, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
-import { fetchWeather, getPosition } from '../services/weather.js';
+import { fetchWeather, getPosition, reverseCity } from '../services/weather.js';
 
 export function useWeather() {
   const { settings, updateSettings } = useDressing();
@@ -16,7 +17,8 @@ export function useWeather() {
         coords = { lat: settings.meteo.lat, lon: settings.meteo.lon, lieu: settings.meteo.ville };
       } else {
         try {
-          coords = { ...(await getPosition()), lieu: 'Position actuelle' };
+          const pos = await getPosition();
+          coords = { ...pos, lieu: (await reverseCity(pos)) || 'Position actuelle' };
         } catch (geoErr) {
           if (settings.meteo.lat !== null) coords = { lat: settings.meteo.lat, lon: settings.meteo.lon, lieu: settings.meteo.ville };
           else { setState({ meteo: null, loading: false, error: `${geoErr.message} Choisis une ville.`, needCity: true }); return; }

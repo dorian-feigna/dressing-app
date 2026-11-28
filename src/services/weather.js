@@ -1,8 +1,11 @@
-// Météo Open-Meteo (gratuit, sans clé ni inscription) + géocodage Open-Meteo.
+// Météo Open-Meteo (gratuit, sans clé ni inscription) + géocodage Open-Meteo (ville → coordonnées).
+// Open-Meteo ne propose pas de géocodage inverse (coordonnées → ville) : le nom de la position actuelle vient de
+// l'API gratuite côté client de BigDataCloud (sans clé ni compte), avec repli sur « Position actuelle ».
 // Cache de 30 minutes dans le localStorage pour limiter les appels et fonctionner hors ligne.
 
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const GEOCODE = 'https://geocoding-api.open-meteo.com/v1/search';
+const REVERSE = 'https://api.bigdatacloud.net/data/reverse-geocode-client';
 const CACHE_KEY = 'dressing:meteo:cache';
 const TTL = 30 * 60 * 1000;
 
@@ -40,6 +43,19 @@ export async function searchCity(query) {
   }));
 }
 
+/** Nom de la ville d'une position (géocodage inverse, ~100 ms) ; null si indisponible. */
+export async function reverseCity({ lat, lon }) {
+  try {
+    const params = new URLSearchParams({ latitude: String(lat), longitude: String(lon), localityLanguage: 'fr' });
+    const res = await fetch(`${REVERSE}?${params}`);
+    if (!res.ok) return null;
+    const d = await res.json();
+    return d.city || d.locality || d.principalSubdivision || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Renvoie { lieu, actuel:{...}, jours:[{date, tmin, tmax, ressenti_min, ressenti_max, pluie_mm, pluie_proba, vent_max, code}] } */
 export async function fetchWeather({ lat, lon, lieu }) {
   const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
@@ -49,7 +65,7 @@ export async function fetchWeather({ lat, lon, lieu }) {
   } catch { /* cache illisible */ }
 
   const params = new URLSearchParams({
-    latitude: String(lat), longitude: String(lon), timezone: 'auto', forecast_days: '7', wind_speed_unit: 'kmh',
+    latitude: String(lat), longitude: String(lon), timezone: 'auto', forecast_days: '16', wind_speed_unit: 'kmh',
     current: 'temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,relative_humidity_2m',
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max',
   });

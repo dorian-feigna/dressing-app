@@ -1,19 +1,19 @@
-// Coquille de navigation : en-tête éditorial (ordinateur) + barre d'onglets (mobile).
-// Routage par hash (#/studio) : bouton retour du téléphone fonctionnel, compatible GitHub Pages.
+// Coquille de navigation : 4 onglets — Dressing, Profil, Essayage, Calendrier — en-tête (ordinateur) et barre
+// d'onglets flottante (mobile). Statistiques et Réglages : icônes de l'en-tête. Ajouter : bouton du Dressing.
+// Routage par hash (#/essayage) : bouton retour du téléphone fonctionnel, compatible GitHub Pages.
+// Anciennes adresses conservées : #/studio et #/styliste ouvrent l'onglet Essayage sur le bon panneau.
 
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useDressing } from './data/DressingStore.jsx';
 import { WardrobeView } from './views/WardrobeView.jsx';
 import { Button, IconButton, Spinner, Toasts, cx } from './components/ui.jsx';
-import { IconCalendar, IconChart, IconCloudOff, IconFigure, IconHanger, IconLayers, IconPlus, IconSettings, IconSparkle, IconSync, IconUser } from './components/Icons.jsx';
+import { AppLogo, IconCalendar, IconChart, IconCloudOff, IconFigure, IconHanger, IconPlus, IconSettings, IconSync, IconUser } from './components/Icons.jsx';
 import { firstUrl } from './services/productImport.js';
 
 // Vue d'accueil (Dressing) dans le paquet principal ; les autres sont chargées à la demande, puis
 // préchargées en arrière-plan une fois l'app affichée (navigation instantanée et disponibles hors ligne).
 const LOADERS = {
   ajouter: () => import('./views/AddGarmentView.jsx').then((m) => ({ default: m.AddGarmentView })),
-  styliste: () => import('./views/StylistView.jsx').then((m) => ({ default: m.StylistView })),
-  studio: () => import('./views/StudioView.jsx').then((m) => ({ default: m.StudioView })),
   calendrier: () => import('./views/CalendarView.jsx').then((m) => ({ default: m.CalendarView })),
   stats: () => import('./views/StatsView.jsx').then((m) => ({ default: m.StatsView })),
   essayage: () => import('./views/TryOnView.jsx').then((m) => ({ default: m.TryOnView })),
@@ -24,15 +24,18 @@ const L = Object.fromEntries(Object.entries(LOADERS).map(([k, load]) => [k, lazy
 
 const VIEWS = {
   dressing: { label: 'Dressing', Comp: WardrobeView, icon: IconHanger },
-  ajouter: { label: 'Ajouter', Comp: L.ajouter, icon: IconPlus },
-  styliste: { label: 'Styliste', Comp: L.styliste, icon: IconSparkle },
-  studio: { label: 'Studio', Comp: L.studio, icon: IconLayers },
-  calendrier: { label: 'Calendrier', Comp: L.calendrier, icon: IconCalendar },
-  stats: { label: 'Statistiques', Comp: L.stats, icon: IconChart },
-  essayage: { label: 'Essayage', Comp: L.essayage, icon: IconFigure },
   profil: { label: 'Profil', Comp: L.profil, icon: IconUser },
+  essayage: { label: 'Essayage', Comp: L.essayage, icon: IconFigure },
+  calendrier: { label: 'Calendrier', Comp: L.calendrier, icon: IconCalendar, fit: true },
+  // Hors onglets
+  ajouter: { label: 'Ajouter', Comp: L.ajouter, icon: IconPlus, parent: 'dressing' },
+  stats: { label: 'Statistiques', Comp: L.stats, icon: IconChart },
   reglages: { label: 'Réglages', Comp: L.reglages, icon: IconSettings },
 };
+const TABS = ['dressing', 'profil', 'essayage', 'calendrier'];
+const HEADER_ICONS = ['stats', 'reglages'];
+/** Anciennes vues fusionnées dans Essayage : adresse → panneau. */
+const ALIASES = { studio: { view: 'essayage', panneau: 'studio' }, styliste: { view: 'essayage', panneau: 'styliste' } };
 
 /** Précharge toutes les vues quand le navigateur est inactif. */
 function prefetchViews() {
@@ -42,23 +45,21 @@ function prefetchViews() {
     import('./components/RetouchEditor.jsx').catch(() => {});
   });
 }
-const DESKTOP_NAV = ['dressing', 'styliste', 'studio', 'calendrier', 'essayage', 'profil', 'stats'];
-const MOBILE_NAV = ['dressing', 'studio', 'ajouter', 'styliste', 'calendrier'];
-const MOBILE_TOP = ['essayage', 'profil', 'stats', 'reglages'];
-
-const viewFromHash = (fallback) => {
+/** Vue et paramètres d'une adresse #/vue (alias résolus). */
+const routeFromHash = (fallback) => {
   const v = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return VIEWS[v] ? v : fallback;
+  if (ALIASES[v]) return { view: ALIASES[v].view, params: { panneau: ALIASES[v].panneau } };
+  return { view: VIEWS[v] ? v : fallback, params: null };
 };
 
 export function Shell({ initialView = 'dressing', hashRouting = true }) {
   const { status, error, toasts, pending, offline, reload, flush, adapter, analysis } = useDressing();
-  const [view, setView] = useState(() => (hashRouting ? viewFromHash(initialView) : initialView));
-  const [params, setParams] = useState(null);
+  const [view, setView] = useState(() => (hashRouting ? routeFromHash(initialView).view : initialView));
+  const [params, setParams] = useState(() => (hashRouting ? routeFromHash(initialView).params : null));
 
   useEffect(() => {
     if (!hashRouting) return undefined;
-    const onHash = () => { setView(viewFromHash(initialView)); setParams(null); };
+    const onHash = () => { const r = routeFromHash(initialView); setView(r.view); setParams(r.params); };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, [hashRouting, initialView]);
@@ -76,29 +77,32 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
     setView('ajouter');
   }, []);
 
-  const navigate = useCallback((v, p = null) => {
-    setParams(p);
+  const navigate = useCallback((target, p = null) => {
+    const alias = ALIASES[target];
+    const v = alias ? alias.view : target;
+    setParams(alias ? { ...(p || {}), panneau: alias.panneau } : p);
     setView(v);
-    if (hashRouting && viewFromHash('') !== v) window.history.pushState(null, '', `#/${v}`);
+    if (hashRouting && window.location.hash.replace(/^#\/?/, '').split('?')[0] !== v) window.history.pushState(null, '', `#/${v}`);
     window.scrollTo({ top: 0 });
   }, [hashRouting]);
 
-  const { Comp } = VIEWS[view];
+  const { Comp, fit } = VIEWS[view];
+  const activeTab = VIEWS[view].parent || view;
 
   return (
     <div className="dr-root min-h-screen">
       <header className="dr-glass sticky top-0 z-40 border-b border-[rgba(14,14,16,0.06)]">
         <div className="mx-auto flex h-14 max-w-[1320px] items-center gap-6 px-[var(--dr-space-page)]">
           <button type="button" onClick={() => navigate('dressing')} className="flex items-center gap-2" aria-label="Accueil">
-            <span className="flex h-7 w-7 items-center justify-center rounded-[8px] bg-ink text-surface"><IconHanger size={16} /></span>
+            <AppLogo size={28} />
             <span className="whitespace-nowrap text-[15px] font-semibold tracking-[-0.02em]">Garde-robe</span>
           </button>
           <nav className="hidden flex-1 justify-center lg:flex">
             <div className="flex items-center gap-0.5 rounded-full border border-line bg-surface-2 p-0.5">
-              {DESKTOP_NAV.map((v) => (
-                <button key={v} type="button" onClick={() => navigate(v)}
-                  className={cx('dr-press h-8 rounded-full px-3.5 text-[13px] font-medium transition-all',
-                    view === v ? 'bg-surface text-ink shadow-[var(--dr-shadow-2)]' : 'text-muted hover:text-ink')}>
+              {TABS.map((v) => (
+                <button key={v} type="button" onClick={() => navigate(v)} aria-current={activeTab === v ? 'page' : undefined}
+                  className={cx('dr-press h-8 rounded-full px-4 text-[13px] font-medium transition-all',
+                    activeTab === v ? 'bg-surface text-ink shadow-[var(--dr-shadow-2)]' : 'text-muted hover:text-ink')}>
                   {VIEWS[v].label}
                 </button>
               ))}
@@ -112,21 +116,19 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
             )}
             <SyncBadge pending={pending} offline={offline} label={adapter.label}
               onClick={async () => { if (pending) await flush(); await reload(); }} />
-            {MOBILE_TOP.map((v) => {
+            {HEADER_ICONS.map((v) => {
               const Icon = VIEWS[v].icon;
               return (
-                <IconButton key={v} label={VIEWS[v].label} onClick={() => navigate(v)} active={view === v}
-                  className={cx(v !== 'reglages' && 'lg:hidden')}>
+                <IconButton key={v} label={VIEWS[v].label} onClick={() => navigate(v)} active={view === v}>
                   <Icon size={19} />
                 </IconButton>
               );
             })}
-            <span className="ml-2 hidden lg:block"><Button size="sm" onClick={() => navigate('ajouter')}><IconPlus size={15} /> Ajouter</Button></span>
           </div>
         </div>
       </header>
 
-      <main className="dr-safe-bottom mx-auto max-w-[1320px] px-[var(--dr-space-page)] pt-8 lg:pb-20 lg:pt-10">
+      <main className={cx('mx-auto max-w-[1320px] px-[var(--dr-space-page)]', fit ? 'pt-3 lg:pt-4' : 'dr-safe-bottom pt-8 lg:pb-20 lg:pt-10')}>
         {status === 'loading' && <div className="flex justify-center py-32"><Spinner className="h-6 w-6" /></div>}
         {status === 'error' && (
           <div className="dr-card mx-auto max-w-lg px-6 py-10 text-center">
@@ -143,25 +145,19 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
         )}
         {status === 'ready' && (
           <Suspense fallback={<div className="flex justify-center py-24"><Spinner className="h-5 w-5" /></div>}>
-            <div key={view} className="dr-fade"><Comp navigate={navigate} params={params} /></div>
+            <div key={view} className={cx('dr-fade', fit && 'h-full')}><Comp navigate={navigate} params={params} /></div>
           </Suspense>
         )}
       </main>
 
-      {/* Barre d'onglets mobile flottante */}
+      {/* Barre d'onglets mobile flottante : 4 onglets */}
       <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)] lg:hidden">
-        <div className="dr-glass mx-auto grid h-[var(--dr-nav-height)] max-w-md grid-cols-5 rounded-dr-xl border border-[rgba(14,14,16,0.06)] shadow-[var(--dr-shadow-3)]">
-          {MOBILE_NAV.map((v) => {
+        <div className="dr-glass mx-auto grid h-[var(--dr-nav-height)] max-w-md grid-cols-4 rounded-dr-xl border border-[rgba(14,14,16,0.06)] shadow-[var(--dr-shadow-3)]">
+          {TABS.map((v) => {
             const Icon = VIEWS[v].icon;
-            if (v === 'ajouter') {
-              return (
-                <button key={v} type="button" onClick={() => navigate(v)} aria-label="Ajouter une pièce" className="dr-press flex items-center justify-center">
-                  <span className={cx('flex h-11 w-11 items-center justify-center rounded-full shadow-[var(--dr-shadow-2)]', view === v ? 'bg-accent text-surface' : 'bg-ink text-surface')}><IconPlus size={20} /></span>
-                </button>
-              );
-            }
             return (
-              <button key={v} type="button" onClick={() => navigate(v)} className={cx('dr-press flex flex-col items-center justify-center gap-0.5', view === v ? 'text-ink' : 'text-faint')}>
+              <button key={v} type="button" onClick={() => navigate(v)} aria-current={activeTab === v ? 'page' : undefined}
+                className={cx('dr-press flex flex-col items-center justify-center gap-0.5', activeTab === v ? 'text-ink' : 'text-faint')}>
                 <Icon size={20} />
                 <span className="text-[10px] font-medium">{VIEWS[v].label}</span>
               </button>

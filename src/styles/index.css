@@ -84,6 +84,22 @@
   .dr-scroll-x { overflow-x: auto; scrollbar-width: none; }
   .dr-scroll-x::-webkit-scrollbar { display: none; }
   .dr-safe-bottom { padding-bottom: calc(var(--dr-nav-height) + env(safe-area-inset-bottom) + 2rem); }
+  /*
+    Vue « écran fixe » (Calendrier) : la page tient dans la hauteur visible, sans défilement vertical.
+    Hauteur = viewport dynamique (100dvh, barre d'adresse mobile comprise) − en-tête (3,5rem) − marge haute du
+    contenu (0,75rem) − barre d'onglets flottante (hauteur + zone sûre + 10 px de décalage) − 0,75rem d'air.
+    Sur ordinateur (≥ 1024 px), pas de barre d'onglets : 100dvh − en-tête − 2 × 1rem.
+  */
+  .dr-fit-screen {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 360px;
+    height: calc(100dvh - 3.5rem - 0.75rem - var(--dr-nav-height) - env(safe-area-inset-bottom) - 10px - 0.75rem);
+  }
+  @media (min-width: 1024px) {
+    .dr-fit-screen { height: calc(100dvh - 3.5rem - 2rem); }
+  }
   .dr-press { transition: transform .12s var(--dr-ease); }
   .dr-press:active { transform: scale(0.97); }
 }

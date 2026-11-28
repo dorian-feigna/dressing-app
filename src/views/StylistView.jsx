@@ -21,7 +21,7 @@ import { estAuSale } from '../services/laundry.js';
 
 const DAYS = [{ i: 0, label: 'Aujourd’hui' }, { i: 1, label: 'Demain' }, { i: 2, label: 'Après-demain' }];
 
-export function StylistView({ navigate }) {
+export function StylistView({ navigate, embedded = false }) {
   const { garments, garmentsById, settings, skillXml, saveOutfit, setJournalEntry, notify, profil } = useDressing();
   const colorimetrie = profil?.colorimetrie || null;
   const weather = useWeather();
@@ -96,7 +96,7 @@ export function StylistView({ navigate }) {
 
   return (
     <div>
-      <SectionTitle kicker="Styliste" title="Que porter ?" />
+      {!embedded && <SectionTitle kicker="Styliste" title="Que porter ?" />}
       <DirtyNotice garments={garments} />
 
       <div className="mb-6 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
@@ -164,7 +164,7 @@ export function StylistView({ navigate }) {
       {loading && (
         <div className="flex flex-col items-center gap-3 py-16 text-[13px] text-muted">
           <Spinner className="h-6 w-6" />
-          {status || (engine === 'gemini' ? 'L\u2019IA compose tes tenues…' : 'Composition…')}
+          {status || (engine === 'gemini' ? 'L’IA compose tes tenues…' : 'Composition…')}
         </div>
       )}
 

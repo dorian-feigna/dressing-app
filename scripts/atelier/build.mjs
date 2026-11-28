@@ -10,6 +10,10 @@
 // automatiquement avant `npm run dev`, `npm test` et `npm run build` (scripts pre* de package.json), donc
 // aussi par l'intégration continue GitHub. Seules les SOURCES de l'atelier font foi.
 //
+// Décalques : le corps (Face/Dos), la veste zippée à capuche, le pantalon large et les derbies viennent
+// directement de l'image de référence (decal.py → decals.js) ; leurs autres coupes sont déclinées par widen().
+// Tous les autres vêtements sont dessinés par l'atelier (garments.js) sur les formes recalées du corps.
+//
 // Chaque fichier exporte un objet { "<vue>|<coupe>": patron } ; un patron = { x, y, w, h, idx, mat } :
 // boîte englobante dans la grille 160 × 240 + matrices ton (0–5) et matière, compressées en RLE (texte lisible,
 // voir src/engine/pixelArtEngine.js → decodeRLE). Les fichiers générés ne se modifient pas à la main : on
@@ -21,9 +25,12 @@ import { spawn } from 'node:child_process';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { bodySheet, hairSheets, beardSheet } from './body.js';
+import { hairSheets, beardSheet } from './body.js';
+import DECALS from './decals.js';
+import { cover, extendTop, widen } from './variants.js';
 import { ACCESSORIES, BOTTOMS, COUPES, SHOES, TOPS, accessorySheet, bottomSheet, hoodSheet, shoeSheet, topSheet } from './garments.js';
 import { toSprite } from './pack.js';
+import { Y } from '../../src/engine/landmarks.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = join(here, '../../src/engine/sprites');
@@ -32,7 +39,7 @@ const COUPES_CHEVEUX = ['rase', 'court', 'boucle', 'mi-long', 'long', 'chignon']
 
 /** Fichiers à produire : nom → fonction qui renvoie { clé: patron }. */
 const FILES = {
-  corps: () => Object.fromEntries(VIEWS.map((v) => [v, toSprite(bodySheet(v))])),
+  corps: () => Object.fromEntries(VIEWS.map((v) => [v, DECALS[`corps|${v}`]])),
   cheveux: () => {
     const out = {};
     for (const c of COUPES_CHEVEUX) for (const v of VIEWS) {
@@ -45,7 +52,7 @@ const FILES = {
   },
   chaussures: () => {
     const out = {};
-    for (const k of Object.keys(SHOES)) for (const v of VIEWS) out[`${k}|${v}`] = toSprite(shoeSheet(k, v).main);
+    for (const k of Object.keys(SHOES)) for (const v of VIEWS) out[`${k}|${v}`] = fit(DECALS[`${k}|${v}`] || toSprite(shoeSheet(k, v).main), v);
     return out;
   },
   accessoires: () => {
@@ -55,14 +62,33 @@ const FILES = {
     return out;
   },
 };
-for (const k of Object.keys(TOPS)) FILES[`haut-${k}`] = () => {
+/** Raccord au corps décalqué (aucun pixel de peau ne dépasse au bord d'un vêtement). */
+const fit = (sprite, view) => cover(cover(sprite, DECALS[`corps|${view}`]), DECALS[`corps|${view}`], [40, 70], 3); // épaules : 3 passages
+
+/** Colonnes ajoutées / retirées de chaque côté pour décliner un décalque dans les 4 coupes. */
+const DECAL_COUPES = {
+  'veste-capuche': { 'Ajustée': 0, 'Droite': 0, 'Ample': 0, 'Oversize': 2 }, // référence (bomber ample) : jamais plus étroit
+  large: { 'Ajustée': -1, 'Droite': 0, 'Ample': 1, 'Oversize': 2 },             // référence : pantalon large
+};
+const fromDecal = (key) => {
   const out = {};
-  for (const c of COUPES) for (const v of VIEWS) out[`${v}|${c}`] = toSprite(topSheet(k, v, c).main);
+  for (const c of COUPES) for (const v of VIEWS) {
+    // Pantalon : ceinture prolongée jusqu'à la taille (cachée par la veste sur la référence)
+    const src = key === 'large' ? extendTop(DECALS[`${key}|${v}`], Y.beltY - 1) : DECALS[`${key}|${v}`];
+    out[`${v}|${c}`] = fit(widen(src, DECAL_COUPES[key][c]), v);
+  }
+  return out;
+};
+for (const k of Object.keys(TOPS)) FILES[`haut-${k}`] = () => {
+  if (DECAL_COUPES[k]) return fromDecal(k);
+  const out = {};
+  for (const c of COUPES) for (const v of VIEWS) out[`${v}|${c}`] = fit(toSprite(topSheet(k, v, c).main), v);
   return out;
 };
 for (const k of Object.keys(BOTTOMS)) FILES[`bas-${k}`] = () => {
+  if (DECAL_COUPES[k]) return fromDecal(k);
   const out = {};
-  for (const c of COUPES) for (const v of VIEWS) out[`${v}|${c}`] = toSprite(bottomSheet(k, v, c).main);
+  for (const c of COUPES) for (const v of VIEWS) out[`${v}|${c}`] = fit(toSprite(bottomSheet(k, v, c).main), v);
   return out;
 };
 

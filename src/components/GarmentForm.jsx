@@ -3,7 +3,7 @@
 import { Suspense, lazy, useState } from 'react';
 import { CATEGORIES, COUPES, FORMALITES, MOTIFS, SAISONS, SOUS_CATEGORIES, SOUS_TONS } from '../data/schema.js';
 import { FORMES_PAR_ID, formesDe, inferForme } from '../data/formes.js';
-import { COLS, FERMETURES, LONGUEURS_PIECE, POIGNETS, detailsDe } from '../data/details3d.js';
+import { FERMETURES, LONGUEURS_PIECE, OURLETS, POIGNETS, TYPES_COL, detailsDe, ourletBas } from '../data/details3d.js';
 import { nameFromHex, undertoneFromHex } from '../lib/color.js';
 import { Button, Chip, Field, Select, Spinner } from './ui.jsx';
 
@@ -78,15 +78,25 @@ export function GarmentForm({ value, onChange }) {
       {(value.categorie === 'Hauts' || value.categorie === 'Vestes & Manteaux') && (() => {
         const det = detailsDe(value);
         const opt = (list, key) => [{ value: '', label: `Automatique — ${list.find((o) => o.value === det.auto[key])?.label || ''}` }, ...list];
+        // Type de col : l'ancien champ « col » est effacé dès qu'un type est choisi (une seule source de vérité)
         return (
           <>
-            <Field label="Longueur" hint="Détail de construction (dessin du mannequin)."><Select value={value.longueur || ''} onChange={set('longueur')} options={opt(LONGUEURS_PIECE, 'longueur')} /></Field>
-            <Field label="Col"><Select value={value.col || ''} onChange={set('col')} options={opt(COLS, 'col')} /></Field>
+            <Field label="Type de col" hint="Attribut structurel : dessin du col sur le mannequin.">
+              <Select value={value.type_col || ''} onChange={(v) => onChange({ ...value, type_col: v, col: '' })} options={opt(TYPES_COL, 'type_col')} />
+            </Field>
+            <Field label="Ourlet"><Select value={value.ourlet || ''} onChange={set('ourlet')} options={opt(OURLETS, 'ourlet')} /></Field>
             <Field label="Fermeture"><Select value={value.fermeture || ''} onChange={set('fermeture')} options={opt(FERMETURES, 'fermeture')} /></Field>
+            <Field label="Longueur"><Select value={value.longueur || ''} onChange={set('longueur')} options={opt(LONGUEURS_PIECE, 'longueur')} /></Field>
             <Field label="Poignets"><Select value={value.poignets || ''} onChange={set('poignets')} options={opt(POIGNETS, 'poignets')} /></Field>
           </>
         );
       })()}
+      {value.categorie === 'Bas' && (
+        <Field label="Ourlet" hint="Bord-côte : bas de jambe resserré (jogging). Droit : jambe tombante.">
+          <Select value={value.ourlet || ''} onChange={set('ourlet')}
+            options={[{ value: '', label: `Automatique — ${OURLETS.find((o) => o.value === ourletBas({ ...value, ourlet: '' }))?.label}` }, ...OURLETS.filter((o) => o.value !== 'arrondi')]} />
+        </Field>
+      )}
       <Field label="Formalité">
         <Select value={String(value.formalite ?? 3)} onChange={(v) => set('formalite')(Number(v))} options={FORMALITES.map((f) => ({ value: String(f.v), label: `${f.v} · ${f.label}` }))} />
       </Field>

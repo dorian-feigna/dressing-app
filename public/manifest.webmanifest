@@ -39,8 +39,12 @@
       "url": "./#/ajouter"
     },
     {
-      "name": "Styliste",
-      "url": "./#/styliste"
+      "name": "Essayage",
+      "url": "./#/essayage"
+    },
+    {
+      "name": "Calendrier",
+      "url": "./#/calendrier"
     }
   ],
   "share_target": {

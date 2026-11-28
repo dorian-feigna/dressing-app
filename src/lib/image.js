@@ -148,6 +148,31 @@ export function dominantColor(canvas) {
   return rgbToHex([best.r / best.n, best.g / best.n, best.b / best.n]);
 }
 
+/**
+ * Image allégée pour l'analyse IA : plus grand côté ≤ maxSide, JPEG qualité 0,8 sur fond blanc (la transparence
+ * d'une photo détourée deviendrait noire en JPEG). Rendu sur un canevas hors écran (OffscreenCanvas) quand le
+ * navigateur le permet : le fil principal reste libre pendant l'encodage.
+ * Une photo de smartphone (≈ 4 000 px, 3 à 6 Mo) devient ≈ 30 à 60 Ko : ~100 fois moins de données à encoder
+ * en Base64, à téléverser et à décoder côté Gemini.
+ */
+export async function imageForAI(blob, { maxSide = 512, quality = 0.8, type = 'image/jpeg' } = {}) {
+  const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob).catch(() => null) : null;
+  const src = bitmap || await blobToCanvas(blob);
+  const w0 = src.width, h0 = src.height;
+  const scale = Math.min(1, maxSide / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * scale)), h = Math.max(1, Math.round(h0 * scale));
+  const offscreen = typeof OffscreenCanvas === 'function';
+  const canvas = offscreen ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, w, h);
+  bitmap?.close?.();
+  const out = offscreen ? await canvas.convertToBlob({ type, quality }) : await canvasToBlob(canvas, type, quality);
+  return out;
+}
+
 export function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();

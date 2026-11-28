@@ -9,10 +9,10 @@
 
 import { AIError, geminiGenerate, parseJsonLoose } from './gemini.js';
 import { compatGenerate } from './openaiCompat.js';
-import { blobToBase64 } from '../lib/image.js';
-import { CATEGORIES, COUPES, MOTIFS, SAISONS, SOUS_CATEGORIES, sanitizeGarment } from '../data/schema.js';
+import { blobToBase64, imageForAI } from '../lib/image.js';
+import { CATEGORIES, MOTIFS, SAISONS, SOUS_CATEGORIES, sanitizeGarment } from '../data/schema.js';
 import { formesDe } from '../data/formes.js';
-import { COLS, FERMETURES, LONGUEURS_PIECE, POIGNETS } from '../data/details3d.js';
+import { COUPES_STRUCT, FERMETURES, LONGUEURS_PIECE, OURLETS, POIGNETS, TYPES_COL } from '../data/details3d.js';
 
 export const RETRY_DELAYS = [1500, 4000, 9000];
 const RETRYABLE = (s) => s === 0 || s === 408 || s === 429 || s >= 500;
@@ -42,7 +42,7 @@ export async function withRetry(fn, { delays = RETRY_DELAYS, onRetry, signal } =
  * Appel IA unifié.
  * @returns {{ data, provider, model }}
  */
-export async function callAI(settings, { system, text, images = [], json = true, temperature = 0.6, onStatus, signal, tools = null, geminiOnly = false }) {
+export async function callAI(settings, { system, text, images = [], json = true, temperature = 0.6, onStatus, signal, tools = null, geminiOnly = false, fast = false }) {
   const errors = [];
   const g = settings.gemini;
   if (g.apiKey) {
@@ -51,7 +51,7 @@ export async function callAI(settings, { system, text, images = [], json = true,
       const model = models[i];
       try {
         // Une seule tentative par modèle : au premier échec, on passe au suivant sans attendre
-        const data = await geminiGenerate({ apiKey: g.apiKey, model, system, text, images, json, temperature, signal, tools });
+        const data = await geminiGenerate({ apiKey: g.apiKey, model, system, text, images, json, temperature, signal, tools, fast });
         return { data, provider: 'gemini', model };
       } catch (e) {
         if (e.name === 'AbortError') throw e;
@@ -82,10 +82,18 @@ export async function imageInput(blob) {
   return { mime: blob.type || 'image/png', base64: await blobToBase64(blob) };
 }
 
-/** Vision : fiche technique d'un vêtement détouré → patch validé à fusionner dans la fiche. */
+const ids = (list) => JSON.stringify(list.map((o) => o.value));
+
+/**
+ * Vision : fiche technique d'un vêtement → patch validé à fusionner dans la fiche.
+ * La photo est d'abord réduite à 512 px en JPEG 0,8 (imageForAI) : c'était le principal goulot (photo brute
+ * de plusieurs Mo encodée en Base64 puis téléversée). Réponse JSON stricte, réflexion minimale (fast).
+ * Le prix n'est pas demandé : il ne se lit pas sur une photo et alourdissait la réponse.
+ * @param blob photo brute (appareil photo, galerie) ou détourée : le fond est ignoré par la consigne
+ */
 export async function analyzeGarment(settings, blob, { onStatus, signal } = {}) {
   const sousCats = Object.entries(SOUS_CATEGORIES).map(([c, l]) => `${c} : ${l.join(', ')}`).join(' | ');
-  const text = `Analyse ce vêtement détouré et renvoie UNIQUEMENT un objet JSON avec ces clés :
+  const text = `Analyse le vêtement principal de cette photo (ignore le fond, le cintre, les mains et le porteur éventuel) et renvoie UNIQUEMENT un objet JSON avec ces clés :
 {
   "nom": "nom simple en français, 2 à 3 mots maximum (ex. « Blouson court », « Pull col rond »), sans couleur, marque ni public visé",
   "categorie": un parmi ${JSON.stringify(CATEGORIES)},
@@ -95,18 +103,20 @@ export async function analyzeGarment(settings, blob, { onStatus, signal } = {}) 
   "sous_ton": "chaud" | "froid" | "neutre",
   "motif": un parmi ${JSON.stringify(MOTIFS)} ou autre terme précis,
   "matiere": "matière la plus probable (ex. Laine mérinos, Denim brut, Coton oxford)",
-  "coupe": un parmi ${JSON.stringify(COUPES)},
-  "forme": forme de base 3D la plus proche — si Hauts, un parmi ${JSON.stringify(formesDe('Hauts').map((f) => f.id))} ; si Bas, un parmi ${JSON.stringify(formesDe('Bas').map((f) => f.id))} ; sinon null,
-  "longueur": si Hauts ou Vestes & Manteaux, un parmi ${JSON.stringify(LONGUEURS_PIECE.map((o) => o.value))}, sinon "",
-  "col": si Hauts ou Vestes & Manteaux, un parmi ${JSON.stringify(COLS.map((o) => o.value))}, sinon "",
-  "fermeture": si Hauts ou Vestes & Manteaux, un parmi ${JSON.stringify(FERMETURES.map((o) => o.value))}, sinon "",
-  "poignets": si manches longues, un parmi ${JSON.stringify(POIGNETS.map((o) => o.value))}, sinon "",
+  "coupe": un parmi ${ids(COUPES_STRUCT)},
+  "forme": forme de base la plus proche — si Hauts, un parmi ${JSON.stringify(formesDe('Hauts').map((f) => f.id))} ; si Bas, un parmi ${JSON.stringify(formesDe('Bas').map((f) => f.id))} ; sinon null,
+  "type_col": si Hauts ou Vestes & Manteaux, un parmi ${ids(TYPES_COL)}, sinon "",
+  "ourlet": si Hauts, Vestes & Manteaux ou Bas, un parmi ${ids(OURLETS)} (bord_cote = bande côtelée élastique, arrondi = pans de chemise), sinon "",
+  "fermeture": si Hauts ou Vestes & Manteaux, un parmi ${ids(FERMETURES)}, sinon "",
+  "longueur": si Hauts ou Vestes & Manteaux, un parmi ${ids(LONGUEURS_PIECE)}, sinon "",
+  "poignets": si manches longues, un parmi ${ids(POIGNETS)}, sinon "",
   "saisons": sous-ensemble de ${JSON.stringify(SAISONS)},
   "formalite": entier de 1 (sport) à 5 (cérémonie)
 }
 Si un attribut est incertain, donne l'hypothèse la plus probable : ne laisse aucun champ vide.`;
-  const { data, provider, model } = await callAI(settings, { text, images: [await imageInput(blob)], temperature: 0.2, onStatus, signal });
-  const allowed = ['nom', 'categorie', 'sous_categorie', 'couleur_principale', 'code_hex', 'sous_ton', 'motif', 'matiere', 'coupe', 'forme', 'longueur', 'col', 'fermeture', 'poignets', 'saisons', 'formalite'];
+  const small = await imageForAI(blob);
+  const { data, provider, model } = await callAI(settings, { text, images: [await imageInput(small)], temperature: 0.2, onStatus, signal, fast: true });
+  const allowed = ['nom', 'categorie', 'sous_categorie', 'couleur_principale', 'code_hex', 'sous_ton', 'motif', 'matiere', 'coupe', 'forme', 'type_col', 'ourlet', 'fermeture', 'longueur', 'poignets', 'saisons', 'formalite'];
   const raw = Object.fromEntries(Object.entries(data || {}).filter(([k]) => allowed.includes(k)));
   const clean = sanitizeGarment({ ...raw });
   return { patch: Object.fromEntries(allowed.filter((k) => k in raw).map((k) => [k, clean[k]])), provider, model };

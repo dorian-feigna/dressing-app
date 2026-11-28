@@ -32,9 +32,11 @@ function FigureCanvas({ img, label }) {
     ctx.putImageData(new ImageData(img.data, img.width, img.height), 0, 0);
   }, [img]);
   return (
-    <figure ref={box} className="flex min-w-0 flex-1 flex-col items-center">
+    // overflow-hidden + max-width : la largeur du canvas ne peut pas élargir sa colonne (pas de boucle avec le
+    // ResizeObserver) ; l'échelle entière est recalculée sur la largeur réellement disponible.
+    <figure ref={box} className="flex min-w-0 flex-1 flex-col items-center overflow-hidden">
       {label && <figcaption className="mb-1 text-[12px] tracking-wide text-muted">{label}</figcaption>}
-      <canvas ref={ref} aria-label={`Mannequin vue ${label || ''}`} style={{ imageRendering: 'pixelated', width: img.width * scale, height: img.height * scale }} />
+      <canvas ref={ref} aria-label={`Mannequin vue ${label || ''}`} style={{ imageRendering: 'pixelated', width: img.width * scale, maxWidth: '100%', height: 'auto', aspectRatio: `${img.width} / ${img.height}` }} />
     </figure>
   );
 }

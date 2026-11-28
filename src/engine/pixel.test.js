@@ -1,7 +1,7 @@
 // Moteur pixel art haute définition : RLE, palettes 4 tons, motifs, pile de calques (sans navigateur).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BACKGROUND, H, W, decodeRLE, encodeRLE, hexToRgb, patternColor, rampFrom, rgbToOklch } from './pixelArtEngine.js';
-import { prepareFigure, renderFigure, slotOf } from './figure.js';
+import { FOOT_Y, prepareFigure, renderFigure, slotOf } from './figure.js';
 import { planOf, spritesOf } from './pixelPatterns.js';
 import { CX, Y } from './landmarks.js';
 import { avatarEffectif } from '../data/avatar.js';
@@ -88,6 +88,7 @@ describe('figure haute définition', () => {
     expect(planOf({ categorie: 'Vestes & Manteaux', sous_categorie: 'Blazer' }).file).toBe('haut-blazer');
     expect(planOf({ categorie: 'Bas', sous_categorie: 'Jean', forme: 'slim' }).file).toBe('bas-jean-slim');
     expect(planOf({ categorie: 'Hauts', sous_categorie: 'Chemise', forme: 'chemise-droite', formalite: 4 }).slot).toBe(4.5);
+    expect(planOf({ categorie: 'Vestes & Manteaux', sous_categorie: 'Veste zippée à capuche' }).hood).toBe(true);
     expect(spritesOf('haut-veste-capuche')['face|Ample'].w).toBeGreaterThan(40);
   });
   it('la morphologie élargit les épaules et la taille agrandit la figure', () => {
@@ -102,6 +103,76 @@ describe('figure haute définition', () => {
   it('silhouette femme : ancien moteur 128 × 192', () => {
     const img = renderFigure({ view: 'face', sexe: 'femme', avatar, pieces: [] });
     expect([img.width, img.height]).toEqual([128, 192]);
+  });
+});
+
+describe('règles anti-chevauchement', () => {
+  const avatar = avatarEffectif(profil);
+  const tenue = [
+    { id: 'j', categorie: 'Bas', sous_categorie: 'Jogging', forme: 'jogging', ourlet: 'droit', code_hex: '#5B5F66' },
+    { id: 'c', categorie: 'Hauts', sous_categorie: 'Chemise', type_col: 'col_chemise', ourlet: 'droit', formalite: 2, code_hex: '#DCE6F2' },
+    { id: 'r', categorie: 'Hauts', sous_categorie: 'Pull col roulé', forme: 'pull-roule', code_hex: '#7A2E35' },
+    { id: 'k', categorie: 'Chaussures', sous_categorie: 'Baskets', code_hex: '#F4F4F4' },
+  ];
+  beforeAll(() => prepareFigure({ sexe: 'homme', pieces: tenue }));
+  // Couleurs de peau possibles (rampe complète de la carnation, contour compris)
+  const skinSet = () => {
+    const nu = renderFigure({ view: 'face', sexe: 'homme', avatar, pieces: [] });
+    const set = new Set();
+    for (let y = 150; y < 200; y++) for (let x = 0; x < W; x++) set.add(px(nu, x, y).join());
+    set.delete(hexToRgb(BACKGROUND).join());
+    return set;
+  };
+
+  it('pieds : aucun pixel de peau sous la cheville avec des chaussures fermées', () => {
+    const skin = skinSet();
+    for (const view of ['face', 'dos']) {
+      const img = renderFigure({ view, sexe: 'homme', avatar, pieces: [tenue[0], tenue[3]] });
+      let n = 0;
+      for (let y = FOOT_Y; y < H; y++) for (let x = 0; x < W; x++) if (skin.has(px(img, x, y).join())) n++;
+      expect(n, view).toBe(0);
+    }
+  });
+  it('peau sous le tissu : rien ne dépasse du buste, des manches ni des jambes', () => {
+    const skin = skinSet();
+    const img = renderFigure({ view: 'face', sexe: 'homme', avatar, pieces: [tenue[0], tenue[1], tenue[3]] });
+    let n = 0;
+    for (let y = Y.shoulderY + 4; y < Y.ankleY - 6; y++) {
+      for (let x = 0; x < W; x++) {
+        const hand = Math.abs(x - CX) > 26 && y > Y.wristY - 4 && y < Y.fingerY + 4; // mains nues : autorisées
+        if (!hand && skin.has(px(img, x, y).join())) n++;
+      }
+    }
+    expect(n).toBe(0);
+  });
+  it('tête et col : le menton passe devant un col roulé, aucun col ne le traverse', () => {
+    const nu = renderFigure({ view: 'face', sexe: 'homme', avatar, pieces: [] });
+    const img = renderFigure({ view: 'face', sexe: 'homme', avatar, pieces: [tenue[2]] });
+    for (let x = CX - 3; x <= CX + 3; x++) expect(px(img, x, Y.chin - 1)).toEqual(px(nu, x, Y.chin - 1));
+  });
+  it('orientation : chaque pièce utilise le patron de la vue active', () => {
+    for (const g of tenue) {
+      const p = planOf(g);
+      expect(p.key('face')).toMatch(/face/);
+      expect(p.key('dos')).toMatch(/dos/);
+    }
+  });
+  it('attributs structurels : chemise ourlet droit, jogging à jambe droite, veste ouverte', () => {
+    expect(planOf(tenue[1]).file).toBe('haut-chemise-droite');
+    expect(planOf({ categorie: 'Hauts', sous_categorie: 'Chemise', type_col: 'col_chemise' }).file).toBe('haut-chemise');
+    expect(planOf(tenue[0]).file).toBe('bas-jogging-droit');
+    expect(planOf({ categorie: 'Bas', sous_categorie: 'Jogging', forme: 'jogging' }).file).toBe('bas-jogging');
+    expect(planOf({ categorie: 'Vestes & Manteaux', sous_categorie: 'Blazer', fermeture: 'ouverte' }).file).toBe('haut-blazer-ouvert');
+    expect(planOf({ categorie: 'Vestes & Manteaux', sous_categorie: 'Veste', type_col: 'col_montant', ourlet: 'bord_cote' }).file).toBe('haut-blouson');
+  });
+  it('jogging à jambe droite : jambe de 15 à 16 px, parallèle du genou à l’ourlet', () => {
+    const img = renderFigure({ view: 'face', sexe: 'homme', avatar, pieces: [tenue[0]] });
+    const bg = hexToRgb(BACKGROUND).join();
+    const legWidth = (y) => { let n = 0; for (let x = CX + 1; x < W; x++) if (px(img, x, y).join() !== bg) n++; return n; };
+    const knee = legWidth(Y.kneeY), low = legWidth(212);
+    expect(knee).toBeGreaterThanOrEqual(15);
+    expect(knee).toBeLessThanOrEqual(17);
+    expect(Math.abs(knee - low)).toBeLessThanOrEqual(1);
   });
 });
 

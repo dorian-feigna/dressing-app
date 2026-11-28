@@ -4,3 +4,4 @@ dist/
 *.local
 src/engine/sprites/
 scripts/atelier/decals-apercu.png
+public/icons/*.png

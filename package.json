@@ -5,9 +5,9 @@
   "type": "module",
   "description": "Module Dressing — PWA de gestion de garde-robe et de stylisme (0 € de coût récurrent)",
   "scripts": {
-    "predev": "node scripts/atelier/build.mjs --if-needed",
+    "predev": "node scripts/icons.mjs && node scripts/atelier/build.mjs --if-needed",
     "dev": "vite --host",
-    "prebuild": "node scripts/atelier/build.mjs --if-needed",
+    "prebuild": "node scripts/icons.mjs && node scripts/atelier/build.mjs --if-needed",
     "build": "vite build",
     "preview": "vite preview --host",
     "pretest": "node scripts/atelier/build.mjs --if-needed",

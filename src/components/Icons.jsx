@@ -5,6 +5,22 @@ const I = (paths) => function Icon({ size = 20, ...p }) {
   return <svg {...base} width={size} height={size} aria-hidden="true" {...p}>{paths}</svg>;
 };
 
+/**
+ * Logo de l'application : cintre blanc sur pastille bleue. Même géométrie que public/icons/icon.svg
+ * (trait = 4,7 % du diamètre, terminaisons et angles arrondis, comme les icônes système Android).
+ */
+export function AppLogo({ size = 28, className }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden="true" className={className}>
+      <circle cx="256" cy="256" r="256" fill="#3566D6" />
+      <g transform="translate(256 262) scale(1.1) translate(-256 -262)" fill="none" stroke="#FFFFFF" strokeWidth="24" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M226 172a30 30 0 1 1 30 30v20" />
+        <path d="M256 222L138 304a20 20 0 0 0 11.4 36.4h213.2a20 20 0 0 0 11.4-36.4L256 222z" />
+      </g>
+    </svg>
+  );
+}
+
 export const IconHanger = I(<><path d="M12 7.5a2 2 0 1 1 2-2" /><path d="M12 7.5v1.2L3.5 15.2a1.2 1.2 0 0 0 .7 2.1h15.6a1.2 1.2 0 0 0 .7-2.1L12 8.7" /></>);
 export const IconPlus = I(<><path d="M12 5v14M5 12h14" /></>);
 export const IconSparkle = I(<><path d="M12 3.5l1.6 4.9 4.9 1.6-4.9 1.6L12 16.5l-1.6-4.9L5.5 10l4.9-1.6z" /><path d="M18.5 16.5l.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6z" /></>);

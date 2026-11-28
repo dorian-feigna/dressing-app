@@ -1,4 +1,5 @@
-// Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage, analyse IA et retouche.
+// Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage, suppression, panier à linge,
+// analyse IA et retouche.
 
 import { useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
@@ -12,7 +13,9 @@ import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
-import { IconArchive, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush } from '../components/Icons.jsx';
+import { IconArchive, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash } from '../components/Icons.jsx';
+import { CareSection, LaundrySheet } from '../components/Laundry.jsx';
+import { estAuSale } from '../services/laundry.js';
 import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from '../services/colorimetry.js';
 
 const SORTS = [
@@ -24,7 +27,7 @@ const SORTS = [
   { value: 'nom', label: 'Nom (A→Z)' },
 ];
 
-const EMPTY_FILTERS = { couleur: '', saison: '', sous_ton: '', coupe: '', formalite: '', statut: 'actifs' };
+const EMPTY_FILTERS = { couleur: '', saison: '', sous_ton: '', coupe: '', formalite: '', statut: 'actifs', lavage: '' };
 
 export function WardrobeView({ navigate }) {
   const { garments, settings, analysis, analyzePending } = useDressing();
@@ -34,6 +37,8 @@ export function WardrobeView({ navigate }) {
   const [sort, setSort] = useState('recent');
   const [showFilters, setShowFilters] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [laundry, setLaundry] = useState(false);
+  const dirtyCount = useMemo(() => garments.filter((g) => !g.archive && estAuSale(g)).length, [garments]);
 
   const couleurs = useMemo(() => {
     const m = new Map();
@@ -55,6 +60,8 @@ export function WardrobeView({ navigate }) {
       if (filters.sous_ton && g.sous_ton !== filters.sous_ton) return false;
       if (filters.coupe && g.coupe !== filters.coupe) return false;
       if (filters.formalite && String(g.formalite) !== filters.formalite) return false;
+      if (filters.lavage === 'propres' && estAuSale(g)) return false;
+      if (filters.lavage === 'sale' && !estAuSale(g)) return false;
       if (nq && !normalize(`${g.nom} ${g.sous_categorie} ${g.couleur_principale} ${g.matiere} ${g.motif}`).includes(nq)) return false;
       return true;
     });
@@ -93,12 +100,15 @@ export function WardrobeView({ navigate }) {
       )}
 
       <div className="mb-4 flex gap-2">
-        <label className="dr-input flex flex-1 items-center gap-2 py-0">
+        <label className="dr-input flex min-w-0 flex-1 items-center gap-2 py-0">
           <IconSearch size={16} className="text-faint" />
-          <input className="h-10 flex-1 bg-transparent outline-none" placeholder="Rechercher une pièce, une matière…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="h-10 min-w-0 flex-1 bg-transparent outline-none" placeholder="Rechercher une pièce, une matière…" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <Button variant={showFilters || activeFilters ? 'primary' : 'secondary'} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
           <IconFilter size={16} /> <span className="hidden sm:inline">Filtres</span>{activeFilters ? ` · ${activeFilters}` : ''}
+        </Button>
+        <Button variant="secondary" onClick={() => setLaundry(true)} title="Panier à linge" aria-label="Panier à linge">
+          <IconWash size={16} /> <span className="hidden sm:inline">Panier à linge</span>{dirtyCount ? ` ${dirtyCount}` : ''}
         </Button>
       </div>
 
@@ -130,6 +140,7 @@ export function WardrobeView({ navigate }) {
           </div>
           <Field label="Coupe"><Select value={filters.coupe} onChange={(v) => setFilters((f) => ({ ...f, coupe: v }))} options={COUPES} placeholder="Toutes" /></Field>
           <Field label="Formalité"><Select value={filters.formalite} onChange={(v) => setFilters((f) => ({ ...f, formalite: v }))} options={FORMALITES.map((f) => ({ value: String(f.v), label: `${f.v} · ${f.label}` }))} placeholder="Toutes" /></Field>
+          <Field label="Lavage"><Select value={filters.lavage} onChange={(v) => setFilters((f) => ({ ...f, lavage: v }))} options={[{ value: 'propres', label: 'Propres (disponibles)' }, { value: 'sale', label: 'Au sale' }]} placeholder="Toutes" /></Field>
           <Field label="Statut"><Select value={filters.statut} onChange={(v) => setFilters((f) => ({ ...f, statut: v }))} options={[{ value: 'actifs', label: 'Actives' }, { value: 'archives', label: 'Archivées' }, { value: 'tous', label: 'Toutes' }]} /></Field>
           <Field label="Tri"><Select value={sort} onChange={setSort} options={SORTS} /></Field>
           <div className="flex items-end sm:col-span-2 lg:col-span-3">
@@ -149,6 +160,7 @@ export function WardrobeView({ navigate }) {
               <div className={cx('dr-tilt dr-stage relative aspect-[4/5] overflow-hidden rounded-dr-lg border border-line p-[13%] transition-shadow group-hover:shadow-[var(--dr-shadow-2)]', g.archive && 'opacity-50')}>
                 <GarmentImage garment={g} className="h-full w-full" />
                 {g.a_analyser && <span className="absolute left-2.5 top-2.5 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">À analyser</span>}
+                {!g.archive && estAuSale(g) && <span className="absolute right-2.5 top-2.5 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">Au sale</span>}
               </div>
               <div className="mt-2.5 truncate text-[14px] font-medium leading-tight">{g.nom || 'Sans nom'}</div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
@@ -160,6 +172,7 @@ export function WardrobeView({ navigate }) {
       )}
 
       {openId && <GarmentDetail id={openId} onClose={() => setOpenId(null)} />}
+      {laundry && <LaundrySheet onClose={() => setLaundry(false)} />}
     </div>
   );
 }
@@ -179,7 +192,8 @@ function ColorimetryChip({ garment, saison }) {
 }
 
 function GarmentDetail({ id, onClose }) {
-  const { garmentsById, updateGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage, profil } = useDressing();
+  const { garmentsById, updateGarment, deleteGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage, profil } = useDressing();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const backInput = useRef(null);
   const garment = garmentsById[id];
   const [draft, setDraft] = useState(() => ({ ...garment }));
@@ -258,11 +272,33 @@ function GarmentDetail({ id, onClose }) {
     );
   }
 
+  if (confirmDelete) {
+    return (
+      <Sheet open onClose={() => setConfirmDelete(false)} title="Supprimer définitivement ?"
+        footer={<>
+          <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Annuler</Button>
+          <Button variant="danger" onClick={async () => { onClose(); await deleteGarment(garment); notify(`« ${garment.nom || garment.id} » supprimée.`); }}>Supprimer</Button>
+        </>}>
+        <div className="space-y-3 text-[14px]">
+          <p><strong>{garment.nom || garment.id}</strong> sera effacée du dressing, avec ses photos (face, dos, original). Cette action est irréversible.</p>
+          <ul className="list-disc space-y-1 pl-5 text-[13px] text-muted">
+            <li>Retirée des tenues enregistrées ; une tenue réduite à moins de 2 pièces est supprimée.</li>
+            <li>Le calendrier et les statistiques gardent l’historique (« pièce supprimée »).</li>
+            <li>Pour la mettre seulement de côté, utilise plutôt <em>Archiver</em>.</li>
+          </ul>
+        </div>
+      </Sheet>
+    );
+  }
+
   return (
     <Sheet open onClose={onClose} title={garment.nom || 'Fiche'} wide
       footer={<>
-        <Button variant="ghost" className="mr-auto" onClick={async () => { await updateGarment(id, { archive: !garment.archive }); onClose(); }}>
+        <Button variant="ghost" onClick={async () => { await updateGarment(id, { archive: !garment.archive }); onClose(); }}>
           <IconArchive size={16} /> {garment.archive ? 'Restaurer' : 'Archiver'}
+        </Button>
+        <Button variant="ghost" className="mr-auto text-bad" onClick={() => setConfirmDelete(true)}>
+          <IconTrash size={16} /> Supprimer
         </Button>
         <Button variant="secondary" onClick={onClose}>Annuler</Button>
         <Button onClick={save}>Enregistrer</Button>
@@ -290,6 +326,10 @@ function GarmentDetail({ id, onClose }) {
             <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => backInput.current.click()}>{busy === 'dos' ? <Spinner /> : null}{garment.image_dos_path ? 'Remplacer' : 'Ajouter'}</Button>
             <input ref={backInput} type="file" accept="image/*" className="hidden" onChange={(e) => { addBack(e.target.files[0]); e.target.value = ''; }} />
           </div>
+          <CareSection garment={garment} draft={draft} setDraft={setDraft} />
+          {garment.lien_achat && (
+            <p className="mt-3 text-[12px]"><a className="underline underline-offset-2" href={garment.lien_achat} target="_blank" rel="noopener noreferrer">Voir l’article{garment.marque ? ` ${garment.marque}` : ''} en ligne</a></p>
+          )}
           <ColorimetryChip garment={garment} saison={profil?.colorimetrie?.saison} />
           <p className="mt-3 text-[12px] text-faint">{garment.id} · ajoutée le {formatDateShort(garment.date_ajout)}</p>
         </div>

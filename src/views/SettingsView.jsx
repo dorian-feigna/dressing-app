@@ -11,6 +11,7 @@ import { PRESETS, compatGenerate, compatListModels } from '../services/openaiCom
 import { callAI } from '../services/ai.js';
 import { CityPicker } from '../components/CityPicker.jsx';
 import { Button, Chip, Field, SectionTitle, Select, Spinner, Toggle } from '../components/ui.jsx';
+import { testRelay } from '../services/productImport.js';
 
 function Block({ title, children, desc }) {
   return (
@@ -21,6 +22,38 @@ function Block({ title, children, desc }) {
       </div>
       <div className="space-y-5">{children}</div>
     </section>
+  );
+}
+
+/** Relais Cloudflare pour l'import depuis un lien (guide : README, « Import depuis un lien »). */
+function ImportRelayBlock({ settings, updateSettings, notify }) {
+  const [relay, setRelay] = useState(settings.importRelay || { url: '', key: '' });
+  const [testing, setTesting] = useState(false);
+  async function saveAndTest() {
+    const next = { url: relay.url.trim().replace(/\/+$/, ''), key: relay.key.trim() };
+    updateSettings({ ...settings, importRelay: next });
+    setTesting(true);
+    try {
+      await testRelay(next);
+      notify('Relais opérationnel : tu peux importer depuis un lien.');
+    } catch (e) {
+      notify(e.message, 'error');
+    } finally {
+      setTesting(false);
+    }
+  }
+  return (
+    <Block title="Import depuis un lien" desc="Ton relais Cloudflare gratuit lit la page produit d'une boutique (le navigateur ne peut pas la lire seul). Adresse et clé restent dans ce navigateur.">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Adresse du relais" hint="Ex. https://garde-robe-relais.ton-pseudo.workers.dev">
+          <input className="dr-input" value={relay.url} onChange={(e) => setRelay({ ...relay, url: e.target.value })} autoCapitalize="none" inputMode="url" />
+        </Field>
+        <Field label="Clé du relais" hint="La valeur de RELAY_KEY saisie dans Cloudflare.">
+          <input className="dr-input font-mono text-[12px]" type="password" value={relay.key} onChange={(e) => setRelay({ ...relay, key: e.target.value })} autoComplete="off" />
+        </Field>
+      </div>
+      <Button variant="secondary" disabled={testing || !relay.url || !relay.key} onClick={saveAndTest}>{testing && <Spinner />} Enregistrer et tester</Button>
+    </Block>
   );
 }
 
@@ -202,6 +235,8 @@ export function SettingsView() {
           <Button size="sm" onClick={saveAI}>Enregistrer</Button>
         </div>
       </Block>
+
+      <ImportRelayBlock settings={settings} updateSettings={updateSettings} notify={notify} />
 
       <Block title="Météo" desc="Open-Meteo, gratuit et sans clé. Géolocalisation de l'appareil, ou ville fixe.">
         <div className="flex gap-2">

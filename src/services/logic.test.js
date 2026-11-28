@@ -151,3 +151,48 @@ describe('forme dans la fiche', () => {
     expect(sanitizeGarment({ categorie: 'Chaussures', forme: 'slim' }).forme).toBeNull();
   });
 });
+
+import { etatLavage, seuilParDefaut } from './laundry.js';
+
+describe('panier à linge', () => {
+  const T = '2026-11-28';
+  it('seuils par défaut selon la catégorie', () => {
+    expect(seuilParDefaut({ categorie: 'Hauts', sous_categorie: 'T-shirt' })).toBe(1);
+    expect(seuilParDefaut({ categorie: 'Hauts', sous_categorie: 'Pull' })).toBe(2);
+    expect(seuilParDefaut({ categorie: 'Bas', sous_categorie: 'Jean' })).toBe(7);
+    expect(seuilParDefaut({ categorie: 'Bas', sous_categorie: 'Chino' })).toBe(3);
+    expect(seuilParDefaut({ categorie: 'Vestes & Manteaux', sous_categorie: 'Manteau' })).toBe(0);
+    expect(seuilParDefaut({ categorie: 'Chaussures' })).toBe(0);
+  });
+  it('exception temporaire prioritaire tant qu’elle est valable', () => {
+    const g = { categorie: 'Hauts', sous_categorie: 'T-shirt', ports_depuis_lavage: 2, lavage_exception: { seuil: 3, jusqu_au: '2026-12-01' } };
+    expect(etatLavage(g, T)).toMatchObject({ seuil: 3, origine: 'exception', auSale: false, restant: 1 });
+    expect(etatLavage(g, '2026-12-02')).toMatchObject({ seuil: 1, origine: 'defaut', auSale: true });
+    expect(etatLavage({ ...g, lavage_exception: null, seuil_lavage: 0 }, T)).toMatchObject({ lavable: false, auSale: false });
+  });
+  it('ports, machine et ports antérieurs au lavage', () => {
+    let doc = { vetements: [{ id: 'a', nb_ports: 0, ports_depuis_lavage: 0 }] };
+    doc = applyOp(doc, { collection: 'dressing', type: 'garment.wear', payload: { ids: ['a'], date: T, delta: 1 } });
+    expect(doc.vetements[0]).toMatchObject({ nb_ports: 1, ports_depuis_lavage: 1 });
+    doc = applyOp(doc, { collection: 'dressing', type: 'garment.wash', payload: { ids: ['a'], date: T } });
+    expect(doc.vetements[0]).toMatchObject({ ports_depuis_lavage: 0, dernier_lavage: T });
+    // Un port saisi pour une date antérieure au lavage ne salit pas la pièce
+    doc = applyOp(doc, { collection: 'dressing', type: 'garment.wear', payload: { ids: ['a'], date: '2026-11-20', delta: 1 } });
+    expect(doc.vetements[0]).toMatchObject({ nb_ports: 2, ports_depuis_lavage: 0 });
+  });
+});
+
+describe('suppression', () => {
+  it('retire la pièce des tenues et supprime les tenues de moins de 2 pièces', () => {
+    const doc = { tenues: [
+      { id: 't1', vetements: ['a', 'b', 'c'], canvas: { calques: [{ vet_id: 'a' }, { vet_id: 'b' }] } },
+      { id: 't2', vetements: ['a', 'b'] },
+    ] };
+    const out = applyOp(doc, { collection: 'tenues', type: 'outfit.removeGarment', payload: { garmentId: 'a' } });
+    expect(out.tenues.map((t) => t.id)).toEqual(['t1']);
+    expect(out.tenues[0].vetements).toEqual(['b', 'c']);
+    expect(out.tenues[0].canvas.calques).toEqual([{ vet_id: 'b' }]);
+    const g = applyOp({ vetements: [{ id: 'a' }, { id: 'b' }] }, { collection: 'dressing', type: 'garment.delete', payload: { id: 'a' } });
+    expect(g.vetements.map((v) => v.id)).toEqual(['b']);
+  });
+});

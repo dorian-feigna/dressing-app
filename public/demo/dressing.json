@@ -24,7 +24,8 @@
       "date_ajout": "2026-03-12",
       "nb_ports": 4,
       "dernier_port": "2026-11-25",
-      "archive": false
+      "archive": false,
+      "ports_depuis_lavage": 1
     },
     {
       "id": "vet_002",
@@ -73,7 +74,8 @@
       "date_ajout": "2025-05-18",
       "nb_ports": 20,
       "dernier_port": "2026-11-26",
-      "archive": false
+      "archive": false,
+      "ports_depuis_lavage": 1
     },
     {
       "id": "vet_004",
@@ -143,7 +145,8 @@
       "date_ajout": "2025-02-10",
       "nb_ports": 25,
       "dernier_port": "2026-11-26",
-      "archive": false
+      "archive": false,
+      "ports_depuis_lavage": 4
     },
     {
       "id": "vet_007",

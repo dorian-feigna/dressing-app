@@ -13,8 +13,11 @@ export const IconCalendar = I(<><rect x="4" y="5.5" width="16" height="14.5" rx=
 export const IconChart = I(<><path d="M5 19V10M10 19V5M15 19v-7M20 19v-4" /></>);
 export const IconUser = I(<><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></>);
 export const IconFigure = I(<><circle cx="12" cy="4.8" r="1.8" /><path d="M8.5 9.5h7l-1 6h-5z" /><path d="M10 15.5V21M14 15.5V21" /></>);
-export const IconSettings = I(<><circle cx="12" cy="12" r="2.6" /><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6" /></>);
+// Roue crantée classique (8 dents) + moyeu
+export const IconSettings = I(<><path d="M18.76 10.20 L21.07 10.44 L21.07 13.56 L18.76 13.80 L18.06 15.51 L19.51 17.31 L17.31 19.51 L15.51 18.06 L13.80 18.76 L13.56 21.07 L10.44 21.07 L10.20 18.76 L8.49 18.06 L6.69 19.51 L4.49 17.31 L5.94 15.51 L5.24 13.80 L2.93 13.56 L2.93 10.44 L5.24 10.20 L5.94 8.49 L4.49 6.69 L6.69 4.49 L8.49 5.94 L10.20 5.24 L10.44 2.93 L13.56 2.93 L13.80 5.24 L15.51 5.94 L17.31 4.49 L19.51 6.69 L18.06 8.49Z" /><circle cx="12" cy="12" r="2.8" /></>);
 export const IconCamera = I(<><path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4z" /><circle cx="12" cy="13.2" r="3.3" /></>);
+export const IconLink = I(<><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>);
+export const IconWash = I(<><rect x="5" y="3.5" width="14" height="17" rx="1.5" /><path d="M5 7.5h14" /><circle cx="12" cy="14" r="4" /><path d="M9.6 14.6c.8-.6 1.6-.6 2.4 0s1.6.6 2.4 0" /></>);
 export const IconImage = I(<><rect x="4" y="5" width="16" height="14" rx="1" /><circle cx="9" cy="10" r="1.5" /><path d="M20 16l-4.5-4.5L7 19" /></>);
 export const IconClose = I(<><path d="M6 6l12 12M18 6 6 18" /></>);
 export const IconSearch = I(<><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></>);

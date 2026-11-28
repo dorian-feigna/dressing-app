@@ -68,6 +68,10 @@ export function GarmentForm({ value, onChange, previewImageUrl }) {
       <Field label="Prix d'achat (€)">
         <input className="dr-input" type="number" inputMode="decimal" min="0" step="1" value={value.prix_achat ?? ''} onChange={(e) => set('prix_achat')(e.target.value === '' ? null : Number(e.target.value))} />
       </Field>
+      <Field label="Marque"><input className="dr-input" value={value.marque || ''} onChange={(e) => set('marque')(e.target.value)} /></Field>
+      <Field label="Lien d'achat" hint="Page de l'article dans la boutique.">
+        <input className="dr-input" inputMode="url" autoCapitalize="none" value={value.lien_achat || ''} onChange={(e) => set('lien_achat')(e.target.value.trim())} placeholder="https://…" />
+      </Field>
       <Field label="Saisons" className="col-span-2">
         <div className="flex flex-wrap gap-2">
           {SAISONS.map((s) => <Chip key={s} active={value.saisons.includes(s)} onClick={() => toggleSaison(s)}>{s}</Chip>)}

@@ -13,7 +13,7 @@
 
 import { COLLECTIONS, SKILL_FILE, normalizeDoc, emptyDoc } from '../schema.js';
 import { applyOp } from '../operations.js';
-import { idbGet, idbSet } from '../idb.js';
+import { idbDel, idbGet, idbSet } from '../idb.js';
 import { blobToBase64, mimeFromPath } from '../../lib/image.js';
 
 const API = 'https://api.github.com';
@@ -153,6 +153,13 @@ export function createGithubAdapter({ owner, repo, branch = 'main', token }) {
     await putFile(path, await blobToBase64(blob), meta?.sha, `dressing: image ${cleanPath(path)}`);
   }
 
+  /** Supprime un fichier du dépôt (absent : rien à faire). */
+  async function removeFile(path) {
+    const meta = await getMeta(path);
+    if (!meta) return;
+    await gh(contentsUrl(path), { method: 'DELETE', body: { message: `dressing: suppression ${cleanPath(path)}`, sha: meta.sha, branch } });
+  }
+
   async function flushQueue() {
     const errors = [];
     let queue = readQueue();
@@ -162,6 +169,8 @@ export function createGithubAdapter({ owner, repo, branch = 'main', token }) {
         if (item.kind === 'image') {
           const blob = await idbGet(imgKey(item.path));
           if (blob) await uploadImage(item.path, blob);
+        } else if (item.kind === 'image-delete') {
+          await removeFile(item.path);
         } else {
           await commitOp(item);
         }
@@ -223,6 +232,21 @@ export function createGithubAdapter({ owner, repo, branch = 'main', token }) {
           return { queued: false };
         } catch (e) {
           if (isNetworkError(e)) { enqueue({ kind: 'image', path }); return { queued: true }; }
+          throw e;
+        }
+      });
+    },
+
+    /** Suppression définitive d'une image (mise en file d'attente hors ligne). */
+    async deleteImage(path) {
+      await idbDel(imgKey(path));
+      return serialize(async () => {
+        if (readQueue().length) { enqueue({ kind: 'image-delete', path }); return { queued: true }; }
+        try {
+          await removeFile(path);
+          return { queued: false };
+        } catch (e) {
+          if (isNetworkError(e)) { enqueue({ kind: 'image-delete', path }); return { queued: true }; }
           throw e;
         }
       });

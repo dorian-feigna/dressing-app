@@ -6,6 +6,7 @@ import { useDressing } from './data/DressingStore.jsx';
 import { WardrobeView } from './views/WardrobeView.jsx';
 import { Button, IconButton, Spinner, Toasts, cx } from './components/ui.jsx';
 import { IconCalendar, IconChart, IconCloudOff, IconFigure, IconHanger, IconLayers, IconPlus, IconSettings, IconSparkle, IconSync, IconUser } from './components/Icons.jsx';
+import { firstUrl } from './services/productImport.js';
 
 // Vue d'accueil (Dressing) dans le paquet principal ; les autres sont chargées à la demande, puis
 // préchargées en arrière-plan une fois l'app affichée (navigation instantanée et disponibles hors ligne).
@@ -64,6 +65,17 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
   }, [hashRouting, initialView]);
 
   useEffect(() => { if (status === 'ready') prefetchViews(); }, [status === 'ready']); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Partage Android (« Partager » depuis une boutique → Garde-robe) : manifest share_target
+  // → ouverture avec ?url=… ou ?text=… ; on ouvre l'ajout depuis un lien puis on nettoie l'adresse.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const lien = firstUrl(q.get('url')) || firstUrl(q.get('text')) || firstUrl(q.get('title'));
+    if (!lien) return;
+    window.history.replaceState(null, '', `${window.location.pathname}#/ajouter`);
+    setParams({ lien });
+    setView('ajouter');
+  }, []);
 
   const navigate = useCallback((v, p = null) => {
     setParams(p);

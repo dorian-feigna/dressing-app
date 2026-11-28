@@ -126,6 +126,14 @@
         ΔE ≤ 12 : idéale ; ≤ 20 : compatible ; au-delà : hors palette, acceptable (ok avec conseil).
         Sans colorimétrie dans profil.json : règle non appliquée.</check>
     </rule>
+    <rule id="R8" name="Pièces au sale" severity="bloquante">
+      <principle>Une pièce au sale n'est pas disponible tant que la machine n'a pas été lancée.</principle>
+      <method>Seuil de lavage effectif = lavage_exception.seuil si lavage_exception.jusqu_au ≥ aujourd'hui ;
+        sinon seuil_lavage de la fiche ; sinon défaut de la catégorie : T-shirts, chemises, polos, débardeurs 1 ;
+        pulls, sweats, cardigans 2 ; jeans 7 ; autres bas 3 ; robes et combinaisons 1 ;
+        vestes, manteaux, costumes, chaussures, accessoires 0 (ne passent jamais au sale).</method>
+      <check>Exclure toute pièce dont le seuil effectif est supérieur à 0 et ports_depuis_lavage ≥ seuil.</check>
+    </rule>
   </rules>
 
   <process>
@@ -136,7 +144,7 @@
     <step n="4">Si une photo d'inspiration est fournie : décomposer la silhouette (pièce par pièce : catégorie,
       couleur, coupe, matière, registre) puis chercher pour chaque pièce l'équivalent le plus proche dans le dressing.
       Signaler explicitement les pièces sans équivalent (« manque »).</step>
-    <step n="5">Composer les tenues, puis vérifier R1 à R7 sur chacune. Rejeter toute tenue en échec bloquant ;
+    <step n="5">Composer les tenues, puis vérifier R1 à R8 sur chacune. Rejeter toute tenue en échec bloquant ;
       corriger les échecs majeurs avant de proposer.</step>
     <step n="6">Préférer à qualité égale les pièces dormantes (dernier_port le plus ancien) pour faire tourner le dressing.</step>
     <step n="7">Justifier chaque tenue en une à trois phrases, en citant les règles mobilisées.</step>
@@ -151,7 +159,7 @@
       "vetements": ["vet_001", "vet_005", "vet_009", "vet_011"],
       "occasion": "Bureau",
       "justification": "1 à 3 phrases : palette, contraste, volumes, registre, adéquation météo.",
-      "regles": { "R1": "ok", "R2": "ok", "R3": "ok", "R4": "ok", "R5": "ok", "R6": "ok", "R7": "ok" },
+      "regles": { "R1": "ok", "R2": "ok", "R3": "ok", "R4": "ok", "R5": "ok", "R6": "ok", "R7": "ok", "R8": "ok" },
       "manques": []
     }
   ]

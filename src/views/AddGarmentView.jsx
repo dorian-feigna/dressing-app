@@ -13,7 +13,8 @@ import { isAIReady } from '../services/settings.js';
 import { GarmentForm } from '../components/GarmentForm.jsx';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, SectionTitle, Spinner, Toggle, portal } from '../components/ui.jsx';
-import { IconBrush, IconCamera, IconClose, IconImage, IconRotate, IconSparkle } from '../components/Icons.jsx';
+import { IconBrush, IconCamera, IconClose, IconImage, IconLink, IconRotate, IconSparkle } from '../components/Icons.jsx';
+import { LinkImport } from '../components/LinkImport.jsx';
 
 const STEP_LABEL = {
   modele: 'Téléchargement du modèle de détourage',
@@ -21,9 +22,9 @@ const STEP_LABEL = {
   finition: 'Rognage, exposition et redimensionnement',
 };
 
-export function AddGarmentView({ navigate }) {
+export function AddGarmentView({ navigate, params }) {
   const { settings, addGarment, nextGarmentId, notify } = useDressing();
-  const [step, setStep] = useState('source');
+  const [step, setStep] = useState(params?.lien ? 'lien' : 'source');
   const [removeBg, setRemoveBg] = useState(true);
   const [progress, setProgress] = useState({ step: 'detourage', ratio: 0 });
   const [result, setResult] = useState(null); // { blob, url, hex, ext, width, height, source, mask }
@@ -48,7 +49,10 @@ export function AddGarmentView({ navigate }) {
     });
   }
 
-  async function handleFile(file) {
+  /**
+   * @param imported import depuis un lien : { fields (valeurs de la boutique), touched (protégés de l'IA), back }
+   */
+  async function handleFile(file, imported = null) {
     if (!file) return;
     setStep('processing');
     setProgress({ step: removeBg ? 'detourage' : 'finition', ratio: 0 });
@@ -59,9 +63,11 @@ export function AddGarmentView({ navigate }) {
         onProgress: setProgress,
       });
       setResultFrom(out);
-      const initial = { ...newGarment('vet_tmp', out.ext), code_hex: out.hex, couleur_principale: nameFromHex(out.hex), sous_ton: undertoneFromHex(out.hex), date_ajout: todayISO() };
+      const initial = { ...newGarment('vet_tmp', out.ext), code_hex: out.hex, couleur_principale: nameFromHex(out.hex), sous_ton: undertoneFromHex(out.hex), date_ajout: todayISO(), ...(imported?.fields || {}) };
       setDraft(initial);
-      setTouched(new Set());
+      setTouched(new Set(imported?.touched || []));
+      touchedRef.current = new Set(imported?.touched || []);
+      if (imported?.back) handleBack(imported.back);
       setStep('form');
       if (isAIReady(settings) && settings.gemini.autoAnalyze) runAnalysis(out.blob);
     } catch (e) {
@@ -146,10 +152,11 @@ export function AddGarmentView({ navigate }) {
 
       {step === 'source' && (
         <div className="dr-fade space-y-5">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <SourceButton icon={<IconCamera size={22} />} title="Scanner" text="Viseur avec repère de cadrage" onClick={() => setStep('camera')} primary />
             <SourceButton icon={<IconCamera size={22} />} title="Appareil photo" text="Application photo du téléphone" onClick={() => nativeInput.current.click()} />
             <SourceButton icon={<IconImage size={22} />} title="Galerie" text="Importer une photo existante" onClick={() => galleryInput.current.click()} />
+            <SourceButton icon={<IconLink size={22} />} title="Depuis un lien" text="Article acheté en ligne" onClick={() => setStep('lien')} />
           </div>
           <input ref={nativeInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleFile(e.target.files[0]); e.target.value = ''; }} />
           <input ref={galleryInput} type="file" accept="image/*" className="hidden" onChange={(e) => { handleFile(e.target.files[0]); e.target.value = ''; }} />
@@ -161,6 +168,11 @@ export function AddGarmentView({ navigate }) {
             <li>Le premier détourage télécharge le modèle (quelques dizaines de Mo), ensuite tout est en cache.</li>
           </ul>
         </div>
+      )}
+
+      {step === 'lien' && (
+        <LinkImport relay={settings.importRelay} initialUrl={params?.lien || ''} onCancel={() => setStep('source')} onOpenSettings={() => navigate('reglages')}
+          onPick={({ front, back: backBlob, fields, touched: t }) => handleFile(front, { fields, touched: t, back: backBlob })} />
       )}
 
       {step === 'camera' && <CameraCapture onCancel={() => setStep('source')} onCapture={handleFile} />}

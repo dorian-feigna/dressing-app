@@ -17,6 +17,7 @@ import { OutfitCollage, RuleBadges, WeatherCard } from '../components/Outfit.jsx
 import { autoLayout } from '../components/BoardCanvas.jsx';
 import { Button, Chip, Empty, SectionTitle, Spinner, cx } from '../components/ui.jsx';
 import { IconCopy, IconImage, IconSparkle } from '../components/Icons.jsx';
+import { estAuSale } from '../services/laundry.js';
 
 const DAYS = [{ i: 0, label: 'Aujourd’hui' }, { i: 1, label: 'Demain' }, { i: 2, label: 'Après-demain' }];
 
@@ -42,7 +43,7 @@ export function StylistView({ navigate }) {
   /** Valide les identifiants renvoyés par l'IA et réévalue chaque tenue avec le moteur local. */
   function validate(raw, source) {
     return (raw?.tenues || []).map((t) => {
-      const ids = [...new Set((t.vetements || []).filter((id) => garmentsById[id] && !garmentsById[id].archive))];
+      const ids = [...new Set((t.vetements || []).filter((id) => garmentsById[id] && !garmentsById[id].archive && !estAuSale(garmentsById[id])))];
       const rejected = (t.vetements || []).filter((id) => !ids.includes(id));
       return {
         nom: t.nom || 'Proposition', vetements: ids, occasion: t.occasion || occasion, justification: t.justification || '',
@@ -96,6 +97,7 @@ export function StylistView({ navigate }) {
   return (
     <div>
       <SectionTitle kicker="Styliste" title="Que porter ?" />
+      <DirtyNotice garments={garments} />
 
       <div className="mb-6 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <WeatherCard meteo={meteo} loading={weather.loading} error={weather.error} onLocate={weather.useGeolocation} onChangeCity={() => setCityOpen(true)} />
@@ -198,4 +200,11 @@ export function StylistView({ navigate }) {
       <CityPicker open={cityOpen} onClose={() => setCityOpen(false)} onPick={weather.chooseCity} />
     </div>
   );
+}
+
+/** Rappel : pièces au sale exclues des propositions. */
+function DirtyNotice({ garments }) {
+  const n = garments.filter((g) => !g.archive && estAuSale(g)).length;
+  if (!n) return null;
+  return <p className="-mt-4 mb-6 text-[13px] text-muted">{n} pièce{n > 1 ? 's' : ''} au sale exclue{n > 1 ? 's' : ''} des propositions — passe par le panier à linge du Dressing après une machine.</p>;
 }

@@ -29,13 +29,26 @@ const HANDLERS = {
     ...doc,
     vetements: doc.vetements.map((v) => {
       if (!ids.includes(v.id)) return v;
+      // Compteur de lavage : seuls les ports postérieurs au dernier lavage comptent
+      const apresLavage = !v.dernier_lavage || date >= v.dernier_lavage;
+      const sale = v.ports_depuis_lavage || 0;
       if (delta > 0) {
-        return { ...v, nb_ports: (v.nb_ports || 0) + 1, dernier_port: !v.dernier_port || date > v.dernier_port ? date : v.dernier_port };
+        return {
+          ...v, nb_ports: (v.nb_ports || 0) + 1, dernier_port: !v.dernier_port || date > v.dernier_port ? date : v.dernier_port,
+          ports_depuis_lavage: apresLavage ? sale + 1 : sale,
+        };
       }
       const dernier = v.dernier_port === date ? (recalc[v.id] ?? null) : v.dernier_port;
-      return { ...v, nb_ports: Math.max(0, (v.nb_ports || 0) - 1), dernier_port: dernier };
+      return { ...v, nb_ports: Math.max(0, (v.nb_ports || 0) - 1), dernier_port: dernier, ports_depuis_lavage: apresLavage ? Math.max(0, sale - 1) : sale };
     }),
   }),
+  /** Machine lancée : compteurs remis à zéro pour les pièces lavées. */
+  'garment.wash': (doc, { ids, date }) => ({
+    ...doc,
+    vetements: doc.vetements.map((v) => (ids.includes(v.id) ? { ...v, ports_depuis_lavage: 0, dernier_lavage: date } : v)),
+  }),
+  /** Suppression définitive de la fiche (les photos sont supprimées à part). */
+  'garment.delete': (doc, { id }) => ({ ...doc, vetements: doc.vetements.filter((v) => v.id !== id) }),
 
   // ---------------------------------------------------------------- tenues.json
   'outfit.upsert': (doc, { item }) => {
@@ -43,6 +56,15 @@ const HANDLERS = {
     return { ...doc, tenues: exists ? doc.tenues.map((t) => (t.id === item.id ? item : t)) : [...doc.tenues, item] };
   },
   'outfit.delete': (doc, { id }) => ({ ...doc, tenues: doc.tenues.filter((t) => t.id !== id) }),
+  /** Pièce supprimée : retirée des tenues et de leurs planches ; une tenue de moins de 2 pièces disparaît. */
+  'outfit.removeGarment': (doc, { garmentId }) => ({
+    ...doc,
+    tenues: doc.tenues
+      .map((t) => (t.vetements.includes(garmentId)
+        ? { ...t, vetements: t.vetements.filter((x) => x !== garmentId), ...(t.canvas ? { canvas: { ...t.canvas, calques: (t.canvas.calques || []).filter((c) => c.vet_id !== garmentId) } } : {}) }
+        : t))
+      .filter((t) => t.vetements.length >= 2),
+  }),
 
   // ---------------------------------------------------------------- journal_tenues.json (une entrée par date)
   'journal.set': (doc, { entry }) => ({

@@ -182,6 +182,25 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
       return hex;
     },
     updateGarment: (id, patch) => dispatch({ collection: 'dressing', type: 'garment.update', payload: { id, patch } }),
+
+    /**
+     * Suppression définitive : retrait des tenues (une tenue de moins de 2 pièces disparaît), fiche,
+     * puis photos (face, dos, original, masque). Le journal garde la trace (« pièce supprimée »).
+     */
+    async deleteGarment(garment) {
+      await dispatch({ collection: 'tenues', type: 'outfit.removeGarment', payload: { garmentId: garment.id } });
+      await dispatch({ collection: 'dressing', type: 'garment.delete', payload: { id: garment.id } });
+      const paths = [garment.image_path, garment.image_dos_path, garment.original_path, garment.masque_path].filter(Boolean);
+      for (const path of paths) {
+        const url = urlCache.current.get(path);
+        if (url) { URL.revokeObjectURL(url); urlCache.current.delete(path); }
+        try { await adapter.deleteImage?.(path); } catch (e) { notify(`Photo ${path} non supprimée : ${e.message}`, 'error'); }
+      }
+      setPending(adapter.pendingCount());
+    },
+
+    /** « J'ai lancé une machine » : compteurs de lavage remis à zéro. */
+    washGarments: (ids, date = todayISO()) => ids.length && dispatch({ collection: 'dressing', type: 'garment.wash', payload: { ids, date } }),
     async replaceImage(path, blob) {
       const old = urlCache.current.get(path);
       if (old) URL.revokeObjectURL(old);

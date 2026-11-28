@@ -3,10 +3,11 @@
 import { formatDateLong, seasonOf } from '../lib/format.js';
 import { colorimetryPromptText } from './colorimetry.js';
 import { FORMES } from '../data/formes.js';
+import { estAuSale } from './laundry.js';
 
-/** Dressing compact (jetons économisés) : seuls les attributs utiles au stylisme. */
+/** Dressing compact (jetons économisés) : pièces actives et propres, attributs utiles au stylisme. */
 export function compactWardrobe(garments) {
-  return garments.filter((g) => !g.archive).map((g) => ({
+  return garments.filter((g) => !g.archive && !estAuSale(g)).map((g) => ({
     id: g.id, nom: g.nom, cat: g.categorie, sous_cat: g.sous_categorie, couleur: g.couleur_principale, hex: g.code_hex,
     ton: g.sous_ton, motif: g.motif, matiere: g.matiere, coupe: g.coupe, saisons: g.saisons, formalite: g.formalite,
     dernier_port: g.dernier_port,
@@ -46,7 +47,7 @@ export function claudeDesktopStylistPrompt({ meteo, occasion, date, count = 3, n
 1. Lis styling_skill.xml et applique strictement ses règles et son <claude_desktop_protocol>.
 2. Lis dressing.json, tenues.json, journal_tenues.json et profil.json (colorimétrie : règle R7).
 3. Contexte : ${formatDateLong(date)} (saison ${seasonOf(date)}). Météo : ${meteoText(meteo)} Occasion : ${occasion || 'libre'}.${notes ? ` Précisions : ${notes}` : ''}
-4. Propose ${count} tenue(s) en vérifiant les règles R0 à R6, privilégie les pièces dormantes, et explique-moi tes choix.
+4. Propose ${count} tenue(s) en vérifiant les règles R0 à R8 (R8 : aucune pièce au sale), privilégie les pièces dormantes, et explique-moi tes choix.
 5. Après mon accord, ajoute-les à tenues.json (source "ia-claude", canvas null) en respectant le format existant.
 Rappelle-moi ensuite de pousser le dépôt (commit + push) pour les voir dans l'application.`;
 }

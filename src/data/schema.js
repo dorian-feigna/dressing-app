@@ -96,6 +96,15 @@ export function newGarment(id, extension = 'webp') {
     date_ajout: null,
     nb_ports: 0,
     dernier_port: null,
+    // Lavage (services/laundry.js) : seuil propre (null = défaut de la catégorie, 0 = ne se lave pas),
+    // ports depuis le dernier lavage, date du dernier lavage, exception temporaire { seuil, jusqu_au }
+    seuil_lavage: null,
+    ports_depuis_lavage: 0,
+    dernier_lavage: null,
+    lavage_exception: null,
+    // Achat en ligne (import depuis un lien)
+    marque: '',
+    lien_achat: '',
     archive: false,
   };
 }
@@ -115,6 +124,12 @@ export function sanitizeGarment(g) {
   const p = out.prix_achat === '' || out.prix_achat === null ? null : Number(out.prix_achat);
   out.prix_achat = Number.isFinite(p) ? p : null;
   out.nb_ports = Math.max(0, Number(out.nb_ports) || 0);
+  const seuil = out.seuil_lavage === '' || out.seuil_lavage == null ? null : Math.round(Number(out.seuil_lavage));
+  out.seuil_lavage = Number.isFinite(seuil) && seuil >= 0 ? Math.min(30, seuil) : null;
+  out.ports_depuis_lavage = Math.max(0, Math.round(Number(out.ports_depuis_lavage)) || 0);
+  const ex = out.lavage_exception;
+  out.lavage_exception = ex && Number.isInteger(ex.seuil) && ex.seuil >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(ex.jusqu_au || '') ? { seuil: ex.seuil, jusqu_au: ex.jusqu_au } : null;
+  if (out.lien_achat && !/^https?:\/\//i.test(out.lien_achat)) out.lien_achat = '';
   out.archive = Boolean(out.archive);
   return out;
 }

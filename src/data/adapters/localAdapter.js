@@ -4,7 +4,7 @@
 
 import { COLLECTIONS, SKILL_FILE, normalizeDoc } from '../schema.js';
 import { applyOp } from '../operations.js';
-import { idbGet, idbSet, idbClear } from '../idb.js';
+import { idbDel, idbGet, idbSet, idbClear } from '../idb.js';
 import { mimeFromPath } from '../../lib/image.js';
 
 const LS = (c) => `dressing:local:${c}`;
@@ -50,6 +50,10 @@ export function createLocalAdapter({ base = import.meta.env.BASE_URL } = {}) {
 
     async putImage(path, blob) {
       await idbSet(IMG(path), blob);
+    },
+
+    async deleteImage(path) {
+      await idbDel(IMG(path));
     },
 
     async getImageBlob(path) {

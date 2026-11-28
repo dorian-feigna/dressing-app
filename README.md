@@ -7,6 +7,7 @@ dressing-app/
 ├─ index.html · vite.config.js · package.json
 ├─ .github/workflows/deploy.yml        # test + build + GitHub Pages
 ├─ models-src/ homme.glb · femme.glb   # modèles 3D sources (CC BY 4.0, DNC44) — non publiés
+├─ cloudflare-relay/worker.js         # relais d'import depuis un lien (à déployer sur Cloudflare, gratuit)
 ├─ scripts/prepare-bodies.mjs          # GLB → public/models/*.bin (pose, mesures) ; lancé avant chaque build
 ├─ public/
 │  ├─ manifest.webmanifest · sw.js      # PWA (installable, hors ligne)
@@ -31,7 +32,9 @@ dressing-app/
    │  └─ adapters/ githubSync.js · localAdapter.js · createAdapter.js
    ├─ services/
    │  ├─ colorimetry.js                 # 12 saisons, palettes, CIEDE2000 (local, sans IA)
-   │  ├─ stylingRules.js                # règles R0–R7 exécutables (R7 = colorimétrie)
+   │  ├─ laundry.js                     # panier à linge : seuils de lavage, exceptions (règle R8)
+   │  ├─ productImport.js               # import depuis un lien : relais, JSON-LD / OpenGraph, fiche
+   │  ├─ stylingRules.js                # règles R0–R7 exécutables (R7 = colorimétrie ; R8 = pièces au sale, filtrées en amont)
    │  ├─ outfitEngine.js                # générateur local de tenues
    │  ├─ ai.js                          # orchestrateur IA : nouvelles tentatives, modèles de secours, fournisseur secondaire
    │  ├─ gemini.js · openaiCompat.js    # clients Gemini et OpenAI-compatibles (OpenRouter, Groq)

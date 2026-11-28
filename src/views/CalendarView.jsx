@@ -152,7 +152,7 @@ function DaySheet({ date, entry, forecast, onClose }) {
       )}
 
       <div className="mb-3 flex items-center justify-between">
-        <div className="dr-label">Pièces ({items.length})</div>
+        <div className="dr-label">Pièces ({items.length}){draft.vetements.length > items.length && <span className="ml-2 normal-case tracking-normal text-faint">+ {draft.vetements.length - items.length} pièce(s) supprimée(s)</span>}</div>
         <Button size="sm" variant="secondary" onClick={() => setPicker(true)}>Choisir les pièces</Button>
       </div>
       {items.length ? (

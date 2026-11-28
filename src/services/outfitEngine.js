@@ -5,6 +5,7 @@ import { evaluateOutfit, rolesOf, SEUILS } from './stylingRules.js';
 import { OCCASIONS } from '../data/schema.js';
 import { daysBetween, seasonOf, todayISO } from '../lib/format.js';
 import { isNeutral } from '../lib/color.js';
+import { estAuSale } from './laundry.js';
 
 const MAX_COMBINAISONS = 60000;
 
@@ -40,7 +41,8 @@ export function generateOutfits(garments, { meteo = null, occasion = 'Décontrac
   const saison = seasonOf(date);
   const occ = OCCASIONS.find((o) => o.id === occasion) || { formalite: [1, 5] };
   const [fmin, fmax] = occ.formalite;
-  const actifs = garments.filter((g) => !g.archive && !exclude.includes(g.id));
+  // Pièces actives et propres (panier à linge : services/laundry.js)
+  const actifs = garments.filter((g) => !g.archive && !estAuSale(g) && !exclude.includes(g.id));
   const pool = (c, strict = true) => actifs.filter((g) => g.categorie === c
     && (!g.saisons?.length || g.saisons.includes(saison))
     && (!strict || (g.formalite >= fmin - 1 && g.formalite <= fmax + 1)));

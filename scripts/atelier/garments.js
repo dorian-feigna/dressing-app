@@ -417,8 +417,8 @@ function trouserLeg(sgn, sp, e) {
   const r0 = 11.6 + sp.thigh + k, r1 = 10.6 + sp.thigh * 0.8 + k, rk = sp.knee + k * 0.8, rh = sp.hem + k * 0.7;
   const yk = Y.kneeY, yh = sp.hemY;
   const cx = (r, base) => Math.max(base, r - 0.4); // les jambes se touchent ; un contour les sépare
-  const pts = [[11, 120, r0], [cx(r1, 11.2), 140, r1], [cx((r1 + rk) / 2, 10.8), 156, (r1 + rk) / 2], [cx(rk, 10.4), yk, rk]];
-  if (yh > yk + 10) pts.push([cx((rk + rh) / 2, 10.2), (yk + yh) / 2, (rk + rh) / 2], [cx(rh, 10), yh - 2, rh]);
+  const pts = [[11.2, 120, r0], [cx(r1, 12), 140, r1], [cx((r1 + rk) / 2, 12.8), 156, (r1 + rk) / 2], [cx(rk, 13.8), yk, rk]];
+  if (yh > yk + 10) pts.push([cx((rk + rh) / 2, 14.2), (yk + yh) / 2, (rk + rh) / 2], [cx(rh, 14.2), yh - 2, rh]);
   // Jamais plus étroit que la jambe nue + 0,8 px (le mollet ne traverse pas une coupe slim)
   const leg = limb(pts.map(([x, y, r]) => [CX + sgn * x, y, r]));
   return union(leg, intersect(inflate(legShape(sgn), 0.8), above(yh)));
@@ -459,13 +459,13 @@ export function bottomSheet(id, view, coupe = 'Droite') {
   if (sp.cuffRib) {
     for (const sgn of [-1, 1]) {
       const cuff = S.part(intersect(inflate(legShape(sgn), 1.2), band(sp.hemY - 5, sp.hemY + 0.6)), { ...CLOTH, relief: 1.6, edge: 'dark' });
-      ribs(S, cuff, CX + sgn * 9.6 - 6, CX + sgn * 9.6 + 6, sp.hemY - 4.4, sp.hemY);
+      ribs(S, cuff, CX + sgn * 14 - 7, CX + sgn * 14 + 7, sp.hemY - 4.4, sp.hemY);
     }
   }
 
   for (const sgn of [-1, 1]) {
     const p = (dx, y) => R(sgn * dx, y);
-    const legX = (y) => (y < 140 ? 11 : y < Y.kneeY ? 10.8 : 10.3);
+    const legX = (y) => (y < 140 ? 11.6 : y < Y.kneeY ? 12.8 : 14);
     if (face) {
       // Poches : italiennes (biais) ou jean (arrondi + gousset)
       if (sp.jean) {
@@ -531,12 +531,15 @@ export const SHOES = {
   escarpins: { top: 216, sole: 0.8, soleMat: MAT.main, toe: 0.6 },
 };
 
+/** Écart des pieds de la référence par rapport aux cotes d'origine des patrons de chaussures (px). */
+const FOOT_DX = 4.5;
+
 export function shoeSheet(key, view) {
   const sp = SHOES[key];
   const S = new Sheet(`${key}-${view}`);
   const face = view === 'face';
   for (const sgn of [-1, 1]) {
-    const p = (dx, y) => R(sgn * dx, y);
+    const p = (dx, y) => R(sgn * (dx + FOOT_DX), y); // pieds écartés comme sur la référence
     if (sp.sandal) {
       const sole = S.part(intersect(inflate(footShape(sgn, view), 0.8), below(Y.ground - 1.2)), { ...CLOTH, mat: MAT.main, relief: 1, flat: true });
       const strap = S.part(intersect(inflate(footShape(sgn, view), 0.6), band(216.5, 219.5)), { ...CLOTH, relief: 1.2 });
@@ -549,7 +552,7 @@ export function shoeSheet(key, view) {
     const shoe = face
       ? blob([p(5.2 - t * 0.3, 211), p(13.4 + t * 0.2, 211), p(14.8 + t * 0.4, 216), p(17.4 + t * 0.7, 220.4), p(19 + t * 0.8, 225), p(18.2 + t * 0.7, 229.2), p(11, 229.6), p(4.4 - t * 0.4, 229.2), p(3.6 - t * 0.4, 225.6), p(4.4 - t * 0.3, 218)], 6)
       : blob([p(5.4 - t * 0.3, 211), p(13.4 + t * 0.3, 211), p(14.8 + t * 0.4, 219), p(15.8 + t * 0.5, 226), p(14.6 + t * 0.4, 229.4), p(9.6, 229.8), p(4.6 - t * 0.4, 229.4), p(3.8 - t * 0.4, 225.6), p(4.6 - t * 0.3, 219)], 6);
-    const ankle = sp.boot ? limb([[CX + sgn * 9.7, sp.top, 5.4], [CX + sgn * 9.6, 214, 5.4]]) : null;
+    const ankle = sp.boot ? limb([[CX + sgn * 14, sp.top, 5.6], [CX + sgn * 14, 214, 5.6]]) : null;
     const shape = intersect(union(shoe, ankle), intersect(below(sp.top), above(Y.ground + 1.6)));
     const id = S.part(shape, { ...CLOTH, relief: 3.4, thr: [0.84, 0.5, 0.3] });
     // Semelle

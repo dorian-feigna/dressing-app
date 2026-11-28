@@ -1,9 +1,9 @@
-// Atelier — corps homme (Face et Dos) : anatomie, boxer neutre, tête, visage, coupes de cheveux, pilosité.
+// Atelier — formes du corps homme (SDF) recalées sur la silhouette de la référence, coupes de cheveux, pilosité.
 //
-// Tout est construit en formes organiques (SDF) à partir des repères de src/engine/landmarks.js :
-// membres = splines à rayon variable (galbe du deltoïde, du biceps, de l'avant-bras, de la cuisse, du mollet),
-// tronc = contour lissé (trapèzes inclinés, taille marquée, hanches), tête ovale + mâchoire, oreilles.
-// Le modelé (pectoraux, clavicules, omoplates, colonne, genoux…) est posé en retouches de ton 2, 3 et 5.
+// Membres = splines à rayon variable (deltoïde, biceps, avant-bras, cuisse, mollet), tronc = contour lissé
+// (trapèzes, taille, hanches), tête ovale + mâchoire. Les points de contrôle ont été ajustés ligne par ligne sur
+// le décalque du corps de référence (écart ≤ 1 px) : les vêtements gonflés à partir de ces formes l'habillent
+// sans laisser dépasser la peau.
 
 import { CX, Y } from '../../src/engine/landmarks.js';
 import { Sheet, MAT } from './sheet.js';
@@ -19,8 +19,8 @@ const RR = (dx, y, r) => [CX + dx, y, r];
 export function legShape(sgn = 1) {
   const p = (dx, y, r) => [CX + sgn * dx, y, r];
   return limb([
-    p(11.2, 121, 11.2), p(11.2, 134, 11.0), p(11, 146, 10.0), p(10.6, 158, 8.4), p(10.2, 167, 6.7), p(10.1, 173, 6.2),
-    p(10.3, 179, 6.7), p(10.2, 186, 7.5), p(10, 193, 7.0), p(9.8, 201, 5.4), p(9.6, 208, 4.0), p(9.5, 215, 3.5),
+    p(11.2, 121, 11.4), p(12, 134, 11.0), p(12.4, 146, 9.8), p(13, 158, 8.2), p(13.6, 167, 7.0), p(14, 173, 6.7),
+    p(14.2, 180, 7.2), p(14.2, 186, 7.6), p(14.4, 193, 6.8), p(14.6, 201, 5.6), p(14.2, 208, 5.0), p(14, 215, 4.6),
   ]);
 }
 export const legsShape = () => union(legShape(1), legShape(-1));
@@ -28,19 +28,19 @@ export const legsShape = () => union(legShape(1), legShape(-1));
 /** Tronc (cou exclu) : trapèzes, carrure, aisselles, taille, hanches, bassin. */
 export function torsoShape() {
   const trunk = blob(mirrored(CX, [
-    [0, 46], [7, 46.6], [10.5, 49], [15.5, 52.6], [20.5, 56], [23.6, 59.5], [24, 63], [23.6, 68], [23.2, 75], [22, 84], [20, 93],
-    [19, 99], [19.3, 104], [20.6, 110], [21.8, 117], [21.6, 124], [19.6, 130], [11, 133.5], [2.5, 134.5],
+    [0, 46], [8, 46.4], [12.5, 48.6], [18, 50.6], [22.5, 53.4], [24, 57], [23.5, 64], [22, 72], [19.5, 80], [17.6, 88],
+    [16.8, 95], [17.6, 101], [19, 108], [20.6, 115], [21.6, 122], [21.8, 128], [19.5, 133], [11, 135], [2.5, 136],
   ]), 6);
   // Deltoïdes fondus dans la ligne des trapèzes (épaule arrondie, sans cassure)
-  return smooth(5, trunk, ellipse(CX + 25.2, 64, 6, 7.6), ellipse(CX - 25.2, 64, 6, 7.6));
+  return smooth(5, trunk, ellipse(CX + 25.8, 63, 5.8, 8.2), ellipse(CX - 25.8, 63, 5.8, 8.2));
 }
 
 /** Bras droit (sgn = +1) : du deltoïde au poignet. */
 export function armShape(sgn = 1) {
   const p = (dx, y, r) => [CX + sgn * dx, y, r];
   return limb([
-    p(23.8, 61, 6.4), p(26.6, 67, 6.4), p(28.2, 75.5, 5.6), p(29.5, 85, 5.0), p(30.6, 95, 4.3),
-    p(31.4, 103, 4.9), p(32.1, 113, 4.3), p(32.7, 122.5, 3.3),
+    p(25, 60, 6.2), p(27, 68, 6.0), p(28.2, 77, 5.8), p(29.4, 86, 5.8), p(30.2, 95, 6.3),
+    p(32, 105, 5.6), p(33.6, 114, 4.4), p(33.8, 121.5, 3.8),
   ]);
 }
 
@@ -57,9 +57,9 @@ export function handShape(sgn = 1, view = 'face') {
 export function footShape(sgn = 1, view = 'face') {
   const p = (dx, y) => [CX + sgn * dx, y];
   if (view === 'face') {
-    return blob([p(5.8, 212.5), p(13, 212.5), p(14.4, 217), p(16.8, 221.6), p(18.2, 225.6), p(17, 228.7), p(10.6, 228.9), p(5, 228.7), p(4.2, 226), p(5, 219.5)], 6);
+    return blob([p(10.3, 212.5), p(17.5, 212.5), p(18.9, 217), p(21.3, 221.6), p(22.7, 225.6), p(21.5, 228.7), p(15.1, 228.9), p(9.5, 228.7), p(8.7, 226), p(9.5, 219.5)], 6);
   }
-  return blob([p(6.3, 212.5), p(12.7, 212.5), p(13.9, 219), p(14.9, 225.5), p(13.8, 228.6), p(9.6, 228.9), p(5.4, 228.6), p(4.8, 225.5), p(5.8, 219)], 6);
+  return blob([p(10.8, 212.5), p(17.2, 212.5), p(18.4, 219), p(19.4, 225.5), p(18.3, 228.6), p(14.1, 228.9), p(9.9, 228.6), p(9.3, 225.5), p(10.3, 219)], 6);
 }
 
 export const neckShape = () => limb([RR(0, 38, 6.2), RR(0, 44, 6.5), RR(0, 49, 7.4)]);
@@ -72,162 +72,8 @@ export function headShape() {
 }
 export const earShape = (sgn = 1) => ellipse(CX + sgn * 11.9, 30.2, 2.2, 3.9);
 
-// ------------------------------------------------------------------ corps complet
-const SKIN = { mat: MAT.main, relief: 6, thr: [0.86, 0.5, 0.3] };
-
-/**
- * Planche du corps nu avec boxer neutre.
- * @param view 'face' | 'dos'
- */
-export function bodySheet(view = 'face') {
-  const S = new Sheet(`corps-${view}`);
-  const face = view === 'face';
-
-  // 1. Jambes et pieds
-  const legs = [];
-  for (const sgn of [-1, 1]) legs.push(S.part(legShape(sgn), { ...SKIN, relief: 7 }));
-  const feet = [];
-  for (const sgn of [-1, 1]) feet.push(S.part(footShape(sgn, view), { ...SKIN, relief: 3.5, edge: 'dark' }));
-
-  // 2. Tronc et cou
-  const torso = S.part(torsoShape(), { ...SKIN, relief: 9 });
-  const neck = S.part(neckShape(), { ...SKIN, relief: 5, edge: 'none' });
-
-  // 3. Boxer (neutre, rôle secondaire) : ceinture + corps du boxer jusqu'à mi-cuisse
-  // Ourlets remontant vers l'extérieur de la cuisse, petite échancrure à l'entrejambe
-  const cutBox = polygon([R(-32, 104.6), R(32, 104.6), R(32, 134.2), R(12, 136.6), R(2, 137.6), R(-2, 137.6), R(-12, 136.6), R(-32, 134.2)]);
-  const brief = subtract(intersect(inflate(union(torsoShape(), legsShape()), 0.7), cutBox), polygon([R(-1.6, 138.2), R(1.6, 138.2), R(0, 134.6)]));
-  const boxer = S.part(brief, { mat: MAT.alt, relief: 5, thr: [0.86, 0.48, 0.3] });
-  const belt = S.part(intersect(inflate(torsoShape(), 1.1), band(104.2, 108.8)), { mat: MAT.alt, relief: 2.5, edge: 'dark', thr: [0.8, 0.44, 0.25] });
-
-  // 4. Bras et mains (contour contre le tronc ; pas de ligne entre bras et deltoïde)
-  const arms = [], hands = [];
-  for (const sgn of [-1, 1]) {
-    arms.push(S.part(armShape(sgn), { ...SKIN, relief: 5, edgeWith: [torso, boxer, belt, ...legs], edgeBelow: 67, reliefShape: smooth(4, armShape(sgn), torsoShape()) }));
-    hands.push(S.part(handShape(sgn, view), { ...SKIN, relief: 3, edge: 'dark' }));
-  }
-
-  // 5. Oreilles puis tête (la mâchoire se détache du cou par un contour)
-  for (const sgn of [-1, 1]) S.part(earShape(sgn), { ...SKIN, relief: 2 });
-  const head = S.part(headShape(), { ...SKIN, relief: 8, edgeWith: [neck, torso] });
-
-  // ---------------------------------------------------------------- modelé commun
-  const skinParts = [torso, neck, ...legs, ...arms, ...hands, ...feet, head];
-  const sk = { only: skinParts };
-  for (const sgn of [-1, 1]) {
-    const s = (pts, r = 0.45) => stroke(pts.map(([dx, y]) => [CX + sgn * dx, y]), r);
-    const area = (pts) => blob(pts.map(([dx, y]) => [CX + sgn * dx, y]), 6);
-    // Deltoïde : sillon avant (deltoïde / biceps) et reflet sur l'arrondi de l'épaule
-    S.line(s([[24.5, 64], [26.2, 70], [27.6, 74]]), 3, sk);
-    S.tone(area([[21.5, 56.5], [25.5, 56.5], [28.4, 60], [27, 61.6], [23.5, 59.5]]), sgn < 0 ? 5 : 4, { ...sk, mode: 'lighten' });
-    // Coude et avant-bras
-    S.line(s([[30.6, 94.5], [32.2, 96.2]]), 3, sk);
-    S.line(s([[33.4, 101], [34.5, 108], [34, 114]]), 3, sk);
-    // Genou : rotule et vaste interne
-    S.line(s([[8.2, 167.5], [7.6, 171], [8.6, 174.6], [11, 175.6], [12.8, 174]]), 3, sk);
-    S.line(s([[5.4, 158], [5.6, 163], [7.2, 166.6]]), 3, sk);
-    // Malléoles
-    S.line(s([[6.8, 212.2], [7.4, 213.6]]), 3, sk);
-    S.line(s([[12.1, 211.6], [12.6, 213]]), 3, sk);
-    // Mains : doigts légèrement repliés (sillons), articulation du pouce
-    const fx = face ? [32.2, 34, 35.7] : [31.8, 33.6, 35.4];
-    for (const x of fx) S.line(s([[x, 135.5], [x + 0.2, 139], [x - 0.1, 142]], 0.38), 3, { only: hands });
-    S.line(s([[30.6, 133], [33.6, 134.2], [36.8, 133.4]], 0.38), 3, { only: hands });
-  }
-
-  if (face) {
-    for (const sgn of [-1, 1]) {
-      const s = (pts, r = 0.45) => stroke(pts.map(([dx, y]) => [CX + sgn * dx, y]), r);
-      const area = (pts) => blob(pts.map(([dx, y]) => [CX + sgn * dx, y]), 6);
-      // Clavicules (sillon dessous + reflet dessus)
-      S.line(s([[2.6, 53.4], [8, 54.6], [13.5, 54.8], [18.5, 56.4]]), 3, sk);
-      S.line(s([[3.6, 52.3], [9, 53.4], [14, 53.6]], 0.35), 5, { ...sk, mode: 'lighten' });
-      // Sterno-cléido-mastoïdien
-      S.line(s([[4.6, 41.5], [3.6, 46], [1.8, 50.6]]), 3, sk);
-      // Pectoraux : ligne inférieure galbée, ombre sous le muscle près de l'aisselle
-      S.line(s([[2.2, 75.5], [8, 77.4], [14.2, 76.4], [18.8, 72.6], [20.6, 68.5]]), 3, sk);
-      S.tone(area([[15.5, 76.2], [19, 72.5], [21.4, 68.6], [21.8, 74], [19.6, 78.6]]), 2, sk);
-      // Abdominaux (très discrets) et nombril
-      S.line(s([[0.2, 80], [0.2, 98]], 0.3), 3, sk);
-      // Ligne oblique vers l'aine
-      S.line(s([[16.4, 97], [16, 101], [14, 104.6]]), 3, sk);
-      // Pli de l'aine sous le boxer (cuisse)
-      S.line(s([[13.6, 139], [18.6, 140.5]], 0.4), 3, { only: legs });
-      // Tibia : reflet du devant de la jambe (lumière à gauche de l'image)
-      S.line(s([[sgn < 0 ? 11.2 : 9.6, 178], [sgn < 0 ? 10.6 : 9.4, 196], [sgn < 0 ? 10 : 9.2, 206]], 0.5), 5, { only: legs, mode: 'lighten' });
-      // Orteils
-      for (const [x, y0] of [[8.6, 224.4], [11, 224.8], [13.2, 224.5], [15.2, 223.6]]) S.line(s([[x, y0], [x + 0.3, 227.4]], 0.32), 3, { only: feet });
-      // Cou-de-pied
-      S.line(s([[8, 216.5], [10.4, 219.8], [12.2, 221.6]], 0.35), 5, { only: feet, mode: 'lighten' });
-    }
-    // Creux sus-sternal et ombre portée du menton sur le cou
-    S.line(stroke([R(-1.2, 51.6), R(0, 53), R(1.2, 51.6)], 0.4), 3, sk);
-    S.tone(ellipse(CX, 44.2, 6.2, 2.3), 3, { only: [neck] });
-    S.tone(ellipse(CX + 0.5, 44.7, 4.4, 1.3), 2, { only: [neck] });
-    S.tone(ellipse(CX, 102.4, 0.9, 0.9), 2, sk); // nombril
-    S.line(stroke([R(-0.6, 100.5), R(0.6, 100.5)], 0.35), 3, sk);
-    faceFeatures(S, head);
-    // Boxer : ceinture, poche frontale (deux coutures qui se rejoignent), ourlets des jambes
-    S.line(stroke([R(-3.8, 108.6), R(-3.4, 120), R(-1.6, 128), R(0, 130.4), R(1.6, 128), R(3.4, 120), R(3.8, 108.6)], 0.45), 3, { only: [boxer] });
-    S.line(stroke([R(0, 109), R(0, 127)], 0.35), 3, { only: [boxer] });
-  } else {
-    // Dos : colonne, omoplates, trapèzes, lombaires, fessiers, creux poplités, mollets, talons
-    S.line(stroke([R(0, 50), R(0, 60), R(-0.2, 80), R(0, 100)], 0.5), 3, sk);
-    S.tone(stroke([R(0, 84), R(0, 100)], 0.9), 3, sk);
-    for (const sgn of [-1, 1]) {
-      const s = (pts, r = 0.45) => stroke(pts.map(([dx, y]) => [CX + sgn * dx, y]), r);
-      const area = (pts) => blob(pts.map(([dx, y]) => [CX + sgn * dx, y]), 6);
-      S.line(s([[5.6, 63], [13, 61], [17.6, 64], [16.8, 72], [12.6, 79.5]]), 3, sk); // omoplate
-      S.line(s([[4.6, 41], [5.2, 47.5]]), 3, sk); // nuque
-      S.tone(area([[2.2, 98], [5.5, 97], [6.2, 103], [3, 104.2]]), 3, sk); // lombaires
-      // Creux poplité (arrière du genou) et jumeaux du mollet
-      S.line(s([[7.4, 170.5], [10.4, 171.6], [13.4, 170.5]], 0.4), 3, { only: legs });
-      S.line(s([[10.6, 178], [10.4, 186], [10.6, 194]], 0.4), 3, { only: legs });
-      S.tone(area([[6.6, 182], [10, 178.6], [10.4, 190], [7.6, 196]]), 3, { only: legs });
-      S.line(s([[9.6, 200], [9.6, 210]], 0.4), 3, { only: legs }); // tendon d'Achille
-      S.line(s([[13, 139.5], [18, 139.8]], 0.4), 3, { only: legs }); // pli fessier sous le boxer
-      S.tone(area([[7.6, 222], [12, 222], [12.4, 227.8], [7.2, 227.8]]), 3, { only: feet }); // talon
-      // Fessiers dans le boxer
-      S.line(s([[0.5, 110], [0.5, 132]], 0.45), 3, { only: [boxer] });
-      S.line(s([[3, 130.5], [9, 133.2], [15, 131.4], [18.4, 127]], 0.45), 3, { only: [boxer] });
-      // Coude (olécrane)
-      S.line(s([[30.4, 92.8], [31.8, 94.8]], 0.4), 2, { only: arms });
-      S.line(s([[9.4, 18], [10.6, 26]], 0.5), 5, { only: [head], mode: 'lighten' });
-    }
-    S.tone(ellipse(CX, 44, 5.2, 2.1), 3, { only: [neck] }); // ombre sous l'occiput
-    S.line(stroke([R(-9, 38.5), R(-5, 41.5), R(0, 42.2), R(5, 41.5), R(9, 38.5)], 0.45), 3, { only: [head] });
-  }
-  // Ourlets du boxer et ceinture (commun)
-  for (const sgn of [-1, 1]) S.line(stroke([R(sgn * 2.5, 135.7), R(sgn * 12, 134.8), R(sgn * 21, 132.6)], 0.4), 3, { only: [boxer] });
-  // Oreilles : creux
-  for (const sgn of [-1, 1]) S.line(stroke([R(sgn * 11.6, 28), R(sgn * 11.3, 31.5)], 0.4), 3);
-  return S.finish();
-}
-
-/** Traits du visage : sobres et éditoriaux (orbites ombrées, nez, bouche, arcades). */
-function faceFeatures(S, head) {
-  const only = { only: [head] };
-  for (const sgn of [-1, 1]) {
-    const s = (pts, r = 0.45) => stroke(pts.map(([dx, y]) => [CX + sgn * dx, y]), r);
-    // Orbites : ombre douce allongée
-    S.tone(ellipse(CX + sgn * 4.7, Y.eyeY + 0.3, 3.3, 1.35), 3, only);
-    // Iris (rôle yeux)
-    S.material(stroke([[CX + sgn * 4.4, Y.eyeY + 0.3], [CX + sgn * 5.2, Y.eyeY + 0.3]], 0.42), MAT.eyes, { only: [head], t: 2 });
-    // Pommettes (reflet) et sillon de la joue
-    S.line(s([[8.4, 35.8], [6.6, 39.6], [4, 41.6]]), 3, only);
-  }
-  // Nez : arête (lumière à gauche, ombre à droite), base et narines
-  S.line(stroke([R(1, 30.5), R(1.2, 33)], 0.42), 3, only);
-  S.line(stroke([R(-0.6, 30), R(-0.8, 32.6)], 0.4), 5, { ...only, mode: 'lighten' });
-  S.tone(ellipse(CX + 0.3, Y.noseY + 0.4, 1.9, 0.9), 3, only);
-  S.dot(CX + 1, Y.noseY, 2);
-  S.dot(CX - 1, Y.noseY, 3);
-  // Bouche : fente + ombre sous la lèvre inférieure
-  S.line(stroke([R(-2.3, Y.mouthY + 0.3), R(0, Y.mouthY + 0.6), R(2.3, Y.mouthY + 0.3)], 0.4), 3, only);
-  S.dot(CX, Y.mouthY + 0.5, 2);
-  S.line(stroke([R(-1.2, Y.mouthY + 2.2), R(1.2, Y.mouthY + 2.2)], 0.35), 3, only);
-  S.tone(ellipse(CX, Y.mouthY - 1.2, 1.4, 0.7), 4, { ...only, mode: 'set' });
-}
+// Le corps affiché (Face et Dos) est le DÉCALQUE de l'image de référence (decal.py → decals.js) ; les formes
+// ci-dessus, recalées sur sa silhouette, servent à tailler les vêtements dessinés par l'atelier.
 
 // ------------------------------------------------------------------ cheveux et pilosité
 /** Front et volume d'une coupe ; renvoie { back, front } (planches finies). */

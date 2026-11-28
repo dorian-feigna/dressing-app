@@ -6,7 +6,8 @@ const KEY = 'dressing:settings';
 export const DEFAULT_SETTINGS = {
   storage: 'local', // 'local' (démo) | 'github'
   github: { owner: '', repo: 'dressing-data', branch: 'main', token: '' },
-  gemini: { apiKey: '', model: 'gemini-flash-latest', fallbacks: ['gemini-flash-lite-latest'], autoAnalyze: true },
+  // Palier gratuit Google AI Studio : 3.8 Flash (le plus précis), bascule immédiate sur 3.5 Flash-Lite (le plus rapide)
+  gemini: { apiKey: '', model: 'gemini-3.8-flash', fallbacks: ['gemini-3.5-flash-lite'], autoAnalyze: true },
   // Fournisseur IA de secours (compatible OpenAI) : OpenRouter ou Groq, palier gratuit
   secondaire: { enabled: false, preset: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', apiKey: '', model: 'openrouter/free' },
   meteo: { mode: 'geo', ville: '', lat: null, lon: null }, // mode : 'geo' | 'manuel'
@@ -24,9 +25,20 @@ function merge(base, over) {
   return out;
 }
 
+/** Anciens modèles par défaut (alias « latest ») : remplacés par les nouveaux défauts, les choix personnels sont conservés. */
+const OLD_DEFAULT_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+function migrate(s) {
+  const g = s.gemini || {};
+  if (!g.model || OLD_DEFAULT_MODELS.includes(g.model)) {
+    const custom = (g.fallbacks || []).filter((m) => !OLD_DEFAULT_MODELS.includes(m) && m !== DEFAULT_SETTINGS.gemini.model);
+    s.gemini = { ...g, model: DEFAULT_SETTINGS.gemini.model, fallbacks: [...new Set([...DEFAULT_SETTINGS.gemini.fallbacks, ...custom])] };
+  }
+  return s;
+}
+
 export function loadSettings() {
   try {
-    return merge(DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(KEY)));
+    return migrate(merge(DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(KEY))));
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

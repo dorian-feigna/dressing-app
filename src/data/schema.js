@@ -3,7 +3,7 @@
 
 import { DEFAULT_PROFIL, normalizeProfil } from './profile.js';
 import { validForme } from './formes.js';
-import { COLS, FERMETURES, LONGUEURS_PIECE, POIGNETS, validDetail } from './details3d.js';
+import { COLS, LONGUEURS_PIECE, OURLETS, POIGNETS, TYPES_COL, coupeLabel, normFermeture, validDetail } from './details3d.js';
 
 export const SCHEMA_VERSION = 1;
 
@@ -93,8 +93,10 @@ export function newGarment(id, extension = 'webp') {
     forme: null, // forme de base 3D (data/formes.js) ; null = déduite automatiquement
     // Détails de construction 3D (data/details3d.js) ; '' = déduits automatiquement
     longueur: '',
-    col: '',
-    fermeture: '',
+    col: '', // ancien col détaillé (lu en repli, voir details3d.js)
+    type_col: '', // col_chemise | col_montant | col_rond | col_v | capuche | sans_col
+    ourlet: '', // droit | bord_cote | arrondi
+    fermeture: '', // zip | demi_zip | boutons | ouverte | aucune
     poignets: '',
     saisons: [],
     formalite: 3,
@@ -120,11 +122,13 @@ export function sanitizeGarment(g) {
   const out = { ...g };
   if (!CATEGORIES.includes(out.categorie)) out.categorie = 'Hauts';
   if (!SOUS_TONS.includes(out.sous_ton)) out.sous_ton = 'neutre';
-  if (!COUPES.includes(out.coupe)) out.coupe = 'Droite';
+  out.coupe = coupeLabel(out.coupe) || 'Droite'; // accepte « ajustee » comme « Ajustée »
   out.forme = validForme(out.forme, out.categorie);
   out.longueur = validDetail(LONGUEURS_PIECE, out.longueur);
   out.col = validDetail(COLS, out.col);
-  out.fermeture = validDetail(FERMETURES, out.fermeture);
+  out.type_col = validDetail(TYPES_COL, out.type_col);
+  out.ourlet = validDetail(OURLETS, out.ourlet);
+  out.fermeture = normFermeture(out.fermeture);
   out.poignets = validDetail(POIGNETS, out.poignets);
   out.saisons = Array.isArray(out.saisons) ? out.saisons.filter((s) => SAISONS.includes(s)) : [];
   const f = Number(out.formalite);

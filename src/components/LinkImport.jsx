@@ -2,13 +2,24 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { importProduct } from '../services/productImport.js';
-import { chipColor, recolorBlob } from '../lib/recolor.js';
-import { nameFromHex, undertoneFromHex } from '../lib/color.js';
+import { chipColor, garmentMask, recolorBlob } from '../lib/recolor.js';
+import { blobToCanvas } from '../lib/image.js';
+import { nameFromHex, rgbToHex, undertoneFromHex } from '../lib/color.js';
 import { formatEUR } from '../lib/format.js';
 import { useDressing } from '../data/DressingStore.jsx';
 import { priceFromUrl } from '../services/ai.js';
 import { isAIReady } from '../services/settings.js';
 import { Button, Spinner, cx } from './ui.jsx';
+
+/** Couleur moyenne du vêtement sur une photo à plat (secours si la pastille manque). */
+async function flatColor(blob) {
+  const c = await blobToCanvas(blob);
+  const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  const m = garmentMask(data, c.width, c.height);
+  const s = [0, 0, 0]; let n = 0;
+  for (let i = 0; i < m.length; i++) if (m[i]) { s[0] += data[i * 4]; s[1] += data[i * 4 + 1]; s[2] += data[i * 4 + 2]; n++; }
+  return n ? rgbToHex(s.map((v) => v / n)) : null;
+}
 
 /**
  * @param relay     réglages du relais { url, key }
@@ -36,8 +47,12 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
     setData(null); setFront(0); setBack(null); setColor(null);
     try {
       const out = await importProduct(relay, target.trim(), { findPriceAI, onStatus: (status) => setState((s) => ({ ...s, status })) });
-      // Couleur de chaque pastille (pour la recoloration et la fiche)
-      await Promise.all((out.colors || []).map(async (c) => { if (c.chipBlob) c.hex = await chipColor(c.chipBlob).catch(() => null); }));
+      // Couleur de chaque coloris : pastille, sinon moyenne de sa photo à plat
+      await Promise.all((out.colors || []).map(async (c) => {
+        if (c.chipBlob) c.hex = await chipColor(c.chipBlob).catch(() => null);
+        const flat = out.photos.find((ph) => ph.kind === 'item' && ph.color === c.code);
+        if (!c.hex && flat) c.hex = await flatColor(flat.blob).catch(() => null);
+      }));
       out.chipThumbs = Object.fromEntries((out.colors || []).filter((c) => c.chipBlob).map((c) => [c.code, URL.createObjectURL(c.chipBlob)]));
       setData(out);
       const sel = out.colors?.find((c) => c.code === out.selectedColor);
@@ -48,17 +63,23 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
     }
   }
 
-  /** Choix du coloris : sa photo à plat devient la face ; à défaut, la 1re photo à plat est recolorée. */
-  async function pickColor(c) {
-    setColor({ code: c.code, name: c.name, hex: c.hex });
-    const own = data.photos.findIndex((ph) => ph.kind === 'item' && ph.color === c.code);
-    if (own >= 0) { setFront(own); if (back === own) setBack(null); return; }
-    const flat = data.photos.find((ph) => ph.kind === 'item' && !ph.recolored) || data.photos[front];
-    if (!flat || !c.hex) return;
+  /** Choix du coloris : ne change PAS la photo ; propose ensuite la photo à plat de ce coloris ou une recoloration. */
+  function pickColor(c) { setColor({ code: c.code, name: c.name, hex: c.hex }); }
+
+  const colorName = (code) => data?.colors?.find((c) => c.code === code)?.name || (code ? `coloris ${code}` : '');
+  const frontPhoto = data?.photos?.[front];
+  const mismatch = Boolean(color && frontPhoto?.kind === 'item' && frontPhoto.color !== color.code);
+  const ownFlat = color ? (data?.photos || []).findIndex((ph) => ph.kind === 'item' && ph.color === color.code) : -1;
+
+  function useOwnFlat() { setFront(ownFlat); if (back === ownFlat) setBack(null); }
+
+  /** Recolore la photo de face choisie vers le coloris sélectionné (forme et plis conservés). */
+  async function recolorFront() {
+    if (!frontPhoto || !color?.hex) return;
     setRecoloring(true);
     try {
-      const blob = await recolorBlob(flat.blob, c.hex);
-      const photos = [{ url: `${flat.url}#${c.code}`, blob, kind: 'item', color: c.code, recolored: true }, ...data.photos.filter((ph) => !ph.recolored)];
+      const blob = await recolorBlob(frontPhoto.blob, color.hex);
+      const photos = [{ url: `${frontPhoto.url}#${color.code}`, blob, kind: 'item', color: color.code, recolored: true }, ...data.photos.filter((ph) => !ph.recolored)];
       setData({ ...data, photos }); setFront(0); setBack(null);
     } finally { setRecoloring(false); }
   }
@@ -108,16 +129,25 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
           </div>
           {data.colors?.length > 1 && (
             <div className="mb-4">
-              <p className="mb-2 text-[12px] text-muted">Ton coloris {color?.name ? `: ${color.name}` : ''}{recoloring && ' — recoloration…'}</p>
+              <p className="mb-2 text-[12px] text-muted">Ton coloris (celui que tu possèdes){color?.name ? ` : ${color.name}` : ''}</p>
               <div className="flex flex-wrap gap-2">
                 {data.colors.map((c) => (
                   <button key={c.code} type="button" title={c.name || c.code} aria-label={c.name || `Coloris ${c.code}`} onClick={() => pickColor(c)}
                     className={cx('h-9 w-9 overflow-hidden rounded-full border', color?.code === c.code ? 'border-ink ring-2 ring-ink ring-offset-1' : 'border-line')}
-                    style={{ background: c.hex || '#ccc' }}>
+                    style={{ background: c.hex || 'var(--color-surface-2, #e5e7eb)' }}>
                     {data.chipThumbs?.[c.code] && <img src={data.chipThumbs[c.code]} alt="" className="h-full w-full object-cover" />}
                   </button>
                 ))}
               </div>
+              {mismatch && (
+                <div className="mt-3 rounded-dr-md border border-line bg-surface-2 p-3 text-[12px]">
+                  <p className="mb-2">La photo de face montre le coloris « {colorName(frontPhoto.color)} », pas « {color.name || color.code} ».</p>
+                  <div className="flex flex-wrap gap-2">
+                    {ownFlat >= 0 && <Button variant="secondary" onClick={useOwnFlat}>Prendre la photo à plat {color.name || color.code}</Button>}
+                    <Button variant="secondary" disabled={recoloring || !color.hex} onClick={recolorFront}>{recoloring && <Spinner />} Recolorer cette photo</Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           <p className="mb-3 text-[12px] text-muted">Choisis la photo de face (de préférence la pièce seule, à plat ou sur fond uni), puis éventuellement celle du dos.</p>
@@ -126,7 +156,7 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
               <div key={src} className={cx('overflow-hidden rounded-dr-md border', front === i ? 'border-ink ring-1 ring-ink' : back === i ? 'border-accent ring-1 ring-accent' : 'border-line')}>
                 <div className="relative">
                   <img src={src} alt="" className="aspect-[4/5] w-full bg-surface-2 object-contain" />
-                  {data.photos[i]?.kind === 'item' && <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 text-[10px] text-muted">{data.photos[i].recolored ? 'recolorée' : 'à plat'}</span>}
+                  {data.photos[i]?.kind === 'item' && <span className="absolute left-1 top-1 rounded bg-surface/90 px-1 text-[10px] text-muted">{data.photos[i].recolored ? 'recolorée' : 'à plat'} · {colorName(data.photos[i].color)}</span>}
                 </div>
                 <div className="flex text-[11px]">
                   <button type="button" className={cx('flex-1 py-1.5', front === i ? 'bg-ink text-surface' : 'hover:bg-surface-2')} onClick={() => { setFront(i); if (back === i) setBack(null); }}>Face</button>

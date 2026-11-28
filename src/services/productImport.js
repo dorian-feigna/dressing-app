@@ -194,14 +194,14 @@ export function productToGarment(p) {
   return { fields, touched };
 }
 
-async function download(relay, urls, extra = () => ({})) {
+async function download(relay, urls, extra = () => ({}), minSize = 3000) {
   const out = [];
   for (let i = 0; i < urls.length; i += 4) {
     const batch = await Promise.all(urls.slice(i, i + 4).map(async (u) => {
       try {
         const r = await relayFetch(relay, u);
         const b = await r.blob();
-        return b.type.startsWith('image/') && b.size > 3000 ? { url: u, blob: b, ...extra(u) } : null;
+        return b.type.startsWith('image/') && b.size > minSize ? { url: u, blob: b, ...extra(u) } : null;
       } catch { return null; }
     }));
     out.push(...batch.filter(Boolean));
@@ -232,7 +232,7 @@ export async function importProduct(relay, url, { onStatus, findPriceAI } = {}) 
     onStatus?.('Téléchargement des photos (à plat, coloris, portées)…');
     const [items, chips, subs] = await Promise.all([
       download(relay, colors.map((c) => c.item), (u) => ({ kind: 'item', color: colors.find((c) => c.item === u)?.code })),
-      download(relay, colors.map((c) => c.chip), (u) => ({ color: colors.find((c) => c.chip === u)?.code })),
+      download(relay, colors.map((c) => c.chip), (u) => ({ color: colors.find((c) => c.chip === u)?.code }), 50), // pastilles : quelques centaines d'octets
       download(relay, parsed.sub, () => ({ kind: 'sub' })),
     ]);
     chips.forEach((ch) => { const c = colors.find((x) => x.code === ch.color); if (c) c.chipBlob = ch.blob; });

@@ -1,8 +1,8 @@
-// Réglages du corps de l'utilisateur (profil.json) : sexe du modèle 3D, morphologie, finition.
+// Réglages du corps de l'utilisateur (profil.json) : sexe et morphologie du mannequin pixel art.
 // Partagé par la cabine d'essayage et la vue Profil.
 
-import { FINITIONS, MORPHO_LIMITES, SEXES } from '../data/profile.js';
-import { Segmented, cx } from './ui.jsx';
+import { MORPHO_LIMITES, SEXES } from '../data/profile.js';
+import { Segmented } from './ui.jsx';
 
 export function Slider({ label, value, min, max, step, onChange, ends, format }) {
   return (
@@ -21,7 +21,7 @@ const CURSEURS = [
   { key: 'hanches', label: 'Hanches', ends: ['Étroites', 'Larges'] },
 ];
 
-/** profil : { sexe, morphologie, finition } ; onChange(patch) → updateProfil(patch) */
+/** profil : { sexe, morphologie } ; onChange(patch) → updateProfil(patch) */
 export function MorphoControls({ profil, onChange }) {
   const m = profil.morphologie;
   return (
@@ -31,14 +31,6 @@ export function MorphoControls({ profil, onChange }) {
         <Slider key={c.key} label={c.label} value={m[c.key]} {...MORPHO_LIMITES[c.key]} ends={c.ends} format={c.format}
           onChange={(v) => onChange({ morphologie: { [c.key]: v } })} />
       ))}
-      <div>
-        <div className="mb-2 text-[13px] text-muted">Finition du mannequin</div>
-        <div className="flex gap-2">
-          {FINITIONS.map((f) => <button key={f.color} type="button" aria-label={f.label} title={f.label} onClick={() => onChange({ finition: f.color })}
-            className={cx('dr-press h-8 w-8 rounded-full border shadow-[inset_0_-6px_10px_rgba(0,0,0,0.12)]', (profil.finition || FINITIONS[0].color) === f.color ? 'border-ink ring-2 ring-ink ring-offset-2' : 'border-line')} style={{ background: f.color }} />)}
-        </div>
-      </div>
-      <p className="text-[0.68rem] leading-snug text-faint">Modèles 3D « Basic Human Male / Female » par DNC44 (Sketchfab), licence CC BY 4.0.</p>
     </div>
   );
 }

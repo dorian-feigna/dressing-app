@@ -6,7 +6,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { CATEGORIES, COUPES, FORMALITES, SAISONS, SOUS_TONS, sanitizeGarment } from '../data/schema.js';
 import { daysBetween, formatDateShort, formatEUR, formatNumber, todayISO } from '../lib/format.js';
-import { normalize } from '../lib/color.js';
+import { normalize, undertoneFromHex } from '../lib/color.js';
 import { FERMETURES, OURLETS, TYPES_COL, detailsDe, ourletBas } from '../data/details3d.js';
 import { analyzeGarment } from '../services/ai.js';
 import { processGarmentPhoto } from '../services/backgroundRemoval.js';
@@ -15,9 +15,12 @@ import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
 import { DuplicateColorSheet } from '../components/DuplicateColorSheet.jsx';
 import { CenterEditor } from '../components/CenterEditor.jsx';
+import { PhotoPicker } from '../components/PhotoPicker.jsx';
+import { colorCodeOf, productCode } from '../services/shops/uniqloHistory.js';
+import { encodeMask, encodeSource } from '../services/backgroundRemoval.js';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
-import { IconArchive, IconCamera, IconCopy, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash, IconZoomFit } from '../components/Icons.jsx';
+import { IconArchive, IconCamera, IconCopy, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconImage, IconTrash, IconWash, IconZoomFit } from '../components/Icons.jsx';
 import { CareSection, LaundrySheet } from '../components/Laundry.jsx';
 import { estAuSale } from '../services/laundry.js';
 import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from '../services/colorimetry.js';
@@ -213,7 +216,7 @@ function ColorimetryChip({ garment, saison }) {
 }
 
 function GarmentDetail({ id, onClose, onOpen }) {
-  const { garmentsById, updateGarment, deleteGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage, profil } = useDressing();
+  const { garmentsById, updateGarment, deleteGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage, replaceGarmentPhoto, profil } = useDressing();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const backInput = useRef(null);
   const garment = garmentsById[id];
@@ -222,7 +225,11 @@ function GarmentDetail({ id, onClose, onOpen }) {
   const [retouch, setRetouch] = useState(null); // { source, mask, limited }
   const [duplicate, setDuplicate] = useState(false);
   const [centering, setCentering] = useState(false);
+  const [shopPhoto, setShopPhoto] = useState(false);
   if (!garment) return null;
+  // Pièce UNIQLO : photos de la boutique disponibles (lien d'achat, ou celui de la pièce dupliquée)
+  const shopLink = garment.lien_achat || garmentsById[garment.duplique_de]?.lien_achat || '';
+  const shopCode = productCode(shopLink);
 
   const today = todayISO();
   const cpp = garment.prix_achat && garment.nb_ports ? garment.prix_achat / garment.nb_ports : null;
@@ -295,6 +302,25 @@ function GarmentDetail({ id, onClose, onOpen }) {
     );
   }
 
+  if (shopPhoto) {
+    return (
+      <PhotoPicker title={`Photo de « ${garment.nom || garment.id} »`} subtitle="Choisis la photo du vêtement seul, sur fond uni."
+        code={shopCode} colorCode={colorCodeOf(garment.lien_achat)} couleur={garment.couleur_principale}
+        onCancel={() => setShopPhoto(false)}
+        onValidate={async (photo) => {
+          try {
+            const extras = settings.images.keepOriginals && photo.source && photo.mask
+              ? { sourceBlob: await encodeSource(photo.source), maskBlob: await encodeMask(photo.mask, photo.source.width, photo.source.height) } : {};
+            await replaceGarmentPhoto(garment, { blob: photo.blob, ext: photo.ext, ...extras }, { code_hex: photo.hex, sous_ton: undertoneFromHex(photo.hex), photo_validee: true });
+            notify('Photo remplacée.');
+          } catch (e) {
+            notify(`Photo non remplacée : ${e.message}`, 'error');
+          }
+          setShopPhoto(false);
+        }} />
+    );
+  }
+
   if (centering) {
     return <CenterEditor garment={garment} onClose={() => setCentering(false)} />;
   }
@@ -346,6 +372,7 @@ function GarmentDetail({ id, onClose, onOpen }) {
             <Button variant="secondary" size="sm" disabled={wornToday} onClick={wearToday}>{wornToday ? 'Portée aujourd’hui' : 'Portée aujourd’hui'}</Button>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setDuplicate(true)}><IconCopy size={15} /> Dupliquer dans un autre coloris</Button>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setCentering(true)}><IconZoomFit size={15} /> Recentrer</Button>
+            {shopCode && <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setShopPhoto(true)}><IconImage size={15} /> Changer la photo</Button>}
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={openRetouch}>{busy === 'retouche' ? <Spinner /> : <IconBrush size={15} />} Retoucher le détourage</Button>
             {isAIReady(settings) && (
               <Button variant="secondary" size="sm" disabled={!!busy} onClick={analyze}>{busy === 'ia' ? <Spinner /> : <IconSparkle size={15} />} Analyser</Button>

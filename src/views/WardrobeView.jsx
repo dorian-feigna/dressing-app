@@ -1,5 +1,6 @@
 // Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage, suppression, panier à linge,
-// analyse IA et retouche.
+// analyse IA, retouche et duplication dans un autre coloris.
+// Vignettes : découpes carrées centrées (trimAndCenterCutout), affichées en flexbox + object-fit: contain.
 
 import { useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
@@ -12,9 +13,10 @@ import { processGarmentPhoto } from '../services/backgroundRemoval.js';
 import { isAIReady } from '../services/settings.js';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
+import { DuplicateColorSheet } from '../components/DuplicateColorSheet.jsx';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
-import { IconArchive, IconCamera, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash } from '../components/Icons.jsx';
+import { IconArchive, IconCamera, IconCopy, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash } from '../components/Icons.jsx';
 import { CareSection, LaundrySheet } from '../components/Laundry.jsx';
 import { estAuSale } from '../services/laundry.js';
 import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from '../services/colorimetry.js';
@@ -175,7 +177,7 @@ export function WardrobeView({ navigate }) {
         <div className="grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
           {list.map((g) => (
             <button key={g.id} type="button" onClick={() => setOpenId(g.id)} className="group text-left">
-              <div className={cx('dr-tilt dr-stage relative aspect-[4/5] overflow-hidden rounded-dr-lg border border-line p-[13%] transition-shadow group-hover:shadow-[var(--dr-shadow-2)]', g.archive && 'opacity-50')}>
+              <div className={cx('dr-tilt dr-stage relative aspect-[4/5] overflow-hidden rounded-dr-lg border border-line p-[4%] transition-shadow group-hover:shadow-[var(--dr-shadow-2)]', g.archive && 'opacity-50')}>
                 <GarmentImage garment={g} className="h-full w-full" />
                 {g.a_analyser && <span className="absolute left-2.5 top-2.5 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">À analyser</span>}
                 {!g.archive && estAuSale(g) && <span className="absolute right-2.5 top-2.5 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">Au sale</span>}
@@ -189,7 +191,7 @@ export function WardrobeView({ navigate }) {
         </div>
       )}
 
-      {openId && <GarmentDetail id={openId} onClose={() => setOpenId(null)} />}
+      {openId && <GarmentDetail key={openId} id={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} />}
       {laundry && <LaundrySheet onClose={() => setLaundry(false)} />}
     </div>
   );
@@ -209,7 +211,7 @@ function ColorimetryChip({ garment, saison }) {
   );
 }
 
-function GarmentDetail({ id, onClose }) {
+function GarmentDetail({ id, onClose, onOpen }) {
   const { garmentsById, updateGarment, deleteGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage, profil } = useDressing();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const backInput = useRef(null);
@@ -217,6 +219,7 @@ function GarmentDetail({ id, onClose }) {
   const [draft, setDraft] = useState(() => ({ ...garment }));
   const [busy, setBusy] = useState('');
   const [retouch, setRetouch] = useState(null); // { source, mask, limited }
+  const [duplicate, setDuplicate] = useState(false);
   if (!garment) return null;
 
   const today = todayISO();
@@ -290,6 +293,10 @@ function GarmentDetail({ id, onClose }) {
     );
   }
 
+  if (duplicate) {
+    return <DuplicateColorSheet garment={garment} onClose={() => setDuplicate(false)} onCreated={(item) => onOpen(item.id)} />;
+  }
+
   if (confirmDelete) {
     return (
       <Sheet open onClose={() => setConfirmDelete(false)} title="Supprimer définitivement ?"
@@ -323,7 +330,7 @@ function GarmentDetail({ id, onClose }) {
       </>}>
       <div className="grid gap-8 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div>
-          <div className="dr-stage aspect-[4/5] rounded-dr-lg border border-line p-[11%]"><GarmentImage garment={garment} className="h-full w-full" /></div>
+          <div className="dr-stage aspect-[4/5] rounded-dr-lg border border-line p-[3%]"><GarmentImage garment={garment} className="h-full w-full" /></div>
           <dl className="mt-3 grid grid-cols-3 divide-x divide-line rounded-dr-lg border border-line bg-surface text-center">
             <div className="p-3"><dt className="dr-label">Ports</dt><dd className="mt-1 text-[20px] font-semibold tabular-nums">{formatNumber(garment.nb_ports)}</dd></div>
             <div className="p-3"><dt className="dr-label">Coût / port</dt><dd className="mt-1 text-[20px] font-semibold tabular-nums">{cpp ? formatEUR(cpp, 2) : '—'}</dd></div>
@@ -331,6 +338,7 @@ function GarmentDetail({ id, onClose }) {
           </dl>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" disabled={wornToday} onClick={wearToday}>{wornToday ? 'Portée aujourd’hui' : 'Portée aujourd’hui'}</Button>
+            <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setDuplicate(true)}><IconCopy size={15} /> Dupliquer dans un autre coloris</Button>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={openRetouch}>{busy === 'retouche' ? <Spinner /> : <IconBrush size={15} />} Retoucher le détourage</Button>
             {isAIReady(settings) && (
               <Button variant="secondary" size="sm" disabled={!!busy} onClick={analyze}>{busy === 'ia' ? <Spinner /> : <IconSparkle size={15} />} Analyser</Button>

@@ -201,10 +201,12 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
 
     /** « J'ai lancé une machine » : compteurs de lavage remis à zéro. */
     washGarments: (ids, date = todayISO()) => ids.length && dispatch({ collection: 'dressing', type: 'garment.wash', payload: { ids, date } }),
+    /** Remplace une image existante (même chemin) : affichage immédiat puis envoi au dépôt. */
     async replaceImage(path, blob) {
       const old = urlCache.current.get(path);
       if (old) URL.revokeObjectURL(old);
       urlCache.current.set(path, URL.createObjectURL(blob));
+      setImgVersion((v) => v + 1);
       await adapter.putImage(path, blob);
       setPending(adapter.pendingCount());
     },

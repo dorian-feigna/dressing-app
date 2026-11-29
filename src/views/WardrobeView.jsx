@@ -1,5 +1,5 @@
 // Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage, suppression, panier à linge,
-// analyse IA, retouche et duplication dans un autre coloris.
+// analyse IA, retouche, recentrage (automatique ou manuel) et duplication dans un autre coloris.
 // Vignettes : découpes carrées centrées (trimAndCenterCutout), affichées en flexbox + object-fit: contain.
 
 import { useMemo, useRef, useState } from 'react';
@@ -14,9 +14,10 @@ import { isAIReady } from '../services/settings.js';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { GarmentForm } from '../components/GarmentForm.jsx';
 import { DuplicateColorSheet } from '../components/DuplicateColorSheet.jsx';
+import { CenterEditor } from '../components/CenterEditor.jsx';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
-import { IconArchive, IconCamera, IconCopy, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash } from '../components/Icons.jsx';
+import { IconArchive, IconCamera, IconCopy, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconTrash, IconWash, IconZoomFit } from '../components/Icons.jsx';
 import { CareSection, LaundrySheet } from '../components/Laundry.jsx';
 import { estAuSale } from '../services/laundry.js';
 import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from '../services/colorimetry.js';
@@ -220,6 +221,7 @@ function GarmentDetail({ id, onClose, onOpen }) {
   const [busy, setBusy] = useState('');
   const [retouch, setRetouch] = useState(null); // { source, mask, limited }
   const [duplicate, setDuplicate] = useState(false);
+  const [centering, setCentering] = useState(false);
   if (!garment) return null;
 
   const today = todayISO();
@@ -293,6 +295,10 @@ function GarmentDetail({ id, onClose, onOpen }) {
     );
   }
 
+  if (centering) {
+    return <CenterEditor garment={garment} onClose={() => setCentering(false)} />;
+  }
+
   if (duplicate) {
     return <DuplicateColorSheet garment={garment} onClose={() => setDuplicate(false)} onCreated={(item) => onOpen(item.id)} />;
   }
@@ -339,6 +345,7 @@ function GarmentDetail({ id, onClose, onOpen }) {
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" disabled={wornToday} onClick={wearToday}>{wornToday ? 'Portée aujourd’hui' : 'Portée aujourd’hui'}</Button>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setDuplicate(true)}><IconCopy size={15} /> Dupliquer dans un autre coloris</Button>
+            <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setCentering(true)}><IconZoomFit size={15} /> Recentrer</Button>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={openRetouch}>{busy === 'retouche' ? <Spinner /> : <IconBrush size={15} />} Retoucher le détourage</Button>
             {isAIReady(settings) && (
               <Button variant="secondary" size="sm" disabled={!!busy} onClick={analyze}>{busy === 'ia' ? <Spinner /> : <IconSparkle size={15} />} Analyser</Button>

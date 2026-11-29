@@ -97,13 +97,11 @@ export function centerPlacement(cropW, cropH, size = 800, margin = 0.1) {
 }
 
 /**
- * Recadrage automatique d'une découpe : boîte englobante des pixels visibles (alpha > 15), puis dessin centré
- * dans un carré standard 800 × 800 avec 10 % de marge sur chaque bord (zone utile 640 × 640).
- * Les pixels quasi transparents (halo du détourage, alpha ≤ seuil) sont effacés au passage.
- * @param canvas découpe RGBA (sortie du détourage)
- * @returns nouveau canvas size × size
+ * Rognage d'une découpe à sa boîte englobante (pixels alpha > seuil) ; les pixels quasi transparents
+ * (halo du détourage) sont effacés au passage.
+ * @returns canvas de la pièce seule, sans marge
  */
-export function trimAndCenterCutout(canvas, { size = 800, margin = 0.1, alphaThreshold = 15 } = {}) {
+export function cropToContent(canvas, alphaThreshold = 15) {
   const ctx = canvas.getContext('2d');
   const { width: w, height: h } = canvas;
   const im = ctx.getImageData(0, 0, w, h);
@@ -114,16 +112,36 @@ export function trimAndCenterCutout(canvas, { size = 800, margin = 0.1, alphaThr
   const crop = document.createElement('canvas');
   crop.width = cw; crop.height = ch;
   crop.getContext('2d').putImageData(im, -b.minX, -b.minY, b.minX, b.minY, cw, ch);
+  return crop;
+}
 
-  const { fw, fh, dx, dy } = centerPlacement(cw, ch, size, margin);
+/**
+ * Dessine une pièce rognée dans un carré size × size : échelle `scale`, centre de la pièce en (cx, cy).
+ * Sert au centrage automatique comme au centrage manuel (CenterEditor).
+ */
+export function placeCutout(crop, { size = 800, scale, cx = size / 2, cy = size / 2 }) {
+  const fw = Math.max(1, Math.round(crop.width * scale));
+  const fh = Math.max(1, Math.round(crop.height * scale));
   // Réduction par paliers (qualité) ; agrandissement direct avec lissage haute qualité
-  const scaled = fw < cw ? resizeCanvas(crop, Math.max(fw, fh)) : crop;
+  const src = fw < crop.width ? resizeCanvas(crop, Math.max(fw, fh)) : crop;
   const out = document.createElement('canvas');
   out.width = size; out.height = size;
   const octx = out.getContext('2d');
   octx.imageSmoothingQuality = 'high';
-  octx.drawImage(scaled, dx, dy, fw, fh);
+  octx.drawImage(src, Math.round(cx - fw / 2), Math.round(cy - fh / 2), fw, fh);
   return out;
+}
+
+/**
+ * Recadrage automatique d'une découpe : boîte englobante des pixels visibles (alpha > 15), puis dessin centré
+ * dans un carré standard 800 × 800 avec 10 % de marge sur chaque bord (zone utile 640 × 640).
+ * @param canvas découpe RGBA (sortie du détourage)
+ * @returns nouveau canvas size × size
+ */
+export function trimAndCenterCutout(canvas, { size = 800, margin = 0.1, alphaThreshold = 15 } = {}) {
+  const crop = cropToContent(canvas, alphaThreshold);
+  const { scale, dx, dy, fw, fh } = centerPlacement(crop.width, crop.height, size, margin);
+  return placeCutout(crop, { size, scale, cx: dx + fw / 2, cy: dy + fh / 2 });
 }
 
 /** Vrai si la découpe est déjà au format standard (carré size, pièce centrée à ±2 px, marge respectée). */

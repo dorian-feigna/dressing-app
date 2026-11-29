@@ -42,42 +42,57 @@ export function parseJsonLoose(text) {
 export async function geminiGenerate({ apiKey, model, system, text, images = [], json = true, temperature = 0.6, signal, tools = null, fast = false }) {
   if (!apiKey) throw new AIError('Aucune clé Gemini configurée.', 401);
   const parts = [{ text }, ...images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.base64 } }))];
-  const thinking = fast ? thinkingFor(model) : null;
   const body = {
     contents: [{ role: 'user', parts }],
     generationConfig: {
       temperature,
       ...(json ? { responseMimeType: 'application/json' } : {}),
-      ...(thinking ? { thinkingConfig: thinking } : {}),
     },
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     ...(tools ? { tools } : {}), // ex. [{ url_context: {} }] : Gemini lit lui-même une page web
   };
-  try {
-    return await send(apiKey, model, body, json, signal);
-  } catch (e) {
-    // Réglage de réflexion refusé par ce modèle (400) : un seul nouvel essai, sans réglage
-    if (thinking && e.status === 400 && /think/i.test(e.raw || '')) {
-      delete body.generationConfig.thinkingConfig;
-      return send(apiKey, model, body, json, signal);
+  // Mode rapide : réglages de réflexion essayés dans l'ordre ; un refus (400 « think… ») passe au suivant,
+  // le dernier recours étant la requête sans réglage. Le réglage accepté est mémorisé par modèle.
+  const candidates = fast ? [...thinkingCandidates(model), null] : [null];
+  for (let i = 0; i < candidates.length; i++) {
+    const thinking = candidates[i];
+    if (thinking) body.generationConfig.thinkingConfig = thinking;
+    else delete body.generationConfig.thinkingConfig;
+    try {
+      const out = await send(apiKey, model, body, json, signal);
+      if (fast) acceptedThinking.set(model, thinking);
+      return out;
+    } catch (e) {
+      const refused = thinking && e.status === 400 && /think/i.test(e.raw || '');
+      if (!refused || i === candidates.length - 1) throw e;
     }
-    throw e;
   }
+  throw new AIError('Aucune réponse de Gemini.', 502); // inatteignable : la boucle renvoie ou lève
 }
 
+/** Réglage de réflexion accepté par chaque modèle pendant la session (évite de répéter une requête refusée). */
+const acceptedThinking = new Map();
+
 /**
- * Réflexion minimale pour une réponse quasi instantanée (analyse photo).
- *  • Gemini 3 et suivants : thinkingLevel (« minimal » sur Flash-Lite et 3.6 Flash ; « low » ailleurs,
- *    dont 3.8 Flash dont le niveau le plus bas est « low ») ;
- *  • Gemini 2.x : thinkingBudget 0 (réflexion désactivée).
+ * Réglages de réflexion minimale pour une réponse quasi instantanée (analyse photo), par ordre de préférence :
+ *  1. thinkingBudget: 0 — réflexion désactivée (Gemini 2.x ; accepté par les modèles 3.x qui le tolèrent encore) ;
+ *  2. thinkingLevel — si le modèle refuse le budget 0 (Gemini 3 et suivants) : « minimal » sur Flash-Lite et
+ *     3.6 Flash, « low » ailleurs (3.8 Flash, dont le niveau le plus bas est « low »).
+ * Gemini 2.x Pro ne peut pas couper sa réflexion : aucun réglage.
  */
-export function thinkingFor(model = '') {
+export function thinkingCandidates(model = '') {
+  if (acceptedThinking.has(model)) {
+    const ok = acceptedThinking.get(model);
+    return ok ? [ok] : [];
+  }
   const m = String(model).toLowerCase();
   const v = Number((m.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1]);
-  if (Number.isFinite(v) && v < 3) return /pro/.test(m) ? null : { thinkingBudget: 0 }; // 2.5 Pro ne peut pas couper sa réflexion
-  if (/flash-lite|3\.6-flash/.test(m)) return { thinkingLevel: 'minimal' };
-  return { thinkingLevel: 'low' };
+  if (Number.isFinite(v) && v < 3) return /pro/.test(m) ? [] : [{ thinkingBudget: 0 }];
+  return [{ thinkingBudget: 0 }, { thinkingLevel: /flash-lite|3\.6-flash/.test(m) ? 'minimal' : 'low' }];
 }
+
+/** Premier réglage essayé (compatibilité). */
+export const thinkingFor = (model = '') => thinkingCandidates(model)[0] || null;
 
 async function send(apiKey, model, body, json, signal) {
   let res;

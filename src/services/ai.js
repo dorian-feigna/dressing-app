@@ -86,9 +86,10 @@ const ids = (list) => JSON.stringify(list.map((o) => o.value));
 
 /**
  * Vision : fiche technique d'un vêtement → patch validé à fusionner dans la fiche.
- * La photo est d'abord réduite à 512 px en JPEG 0,8 (imageForAI) : c'était le principal goulot (photo brute
- * de plusieurs Mo encodée en Base64 puis téléversée). Réponse JSON stricte, réflexion minimale (fast).
- * Le prix n'est pas demandé : il ne se lit pas sur une photo et alourdissait la réponse.
+ * La photo est d'abord réduite à 512 px en JPEG 0,75 (imageForAI, canevas hors écran) : c'était le principal
+ * goulot (photo brute de plusieurs Mo encodée en Base64 puis téléversée). Réponse JSON stricte
+ * (responseMimeType), réflexion coupée (thinkingBudget 0, ou niveau minimal si le modèle le refuse).
+ * Aucun prix n'est demandé ni accepté (prix_achat absent du schéma de réponse et de la liste autorisée).
  * @param blob photo brute (appareil photo, galerie) ou détourée : le fond est ignoré par la consigne
  */
 export async function analyzeGarment(settings, blob, { onStatus, signal } = {}) {
@@ -114,7 +115,7 @@ export async function analyzeGarment(settings, blob, { onStatus, signal } = {}) 
   "formalite": entier de 1 (sport) à 5 (cérémonie)
 }
 Si un attribut est incertain, donne l'hypothèse la plus probable : ne laisse aucun champ vide.`;
-  const small = await imageForAI(blob);
+  const small = await imageForAI(blob, { maxSide: 512, quality: 0.75, type: 'image/jpeg' });
   const { data, provider, model } = await callAI(settings, { text, images: [await imageInput(small)], temperature: 0.2, onStatus, signal, fast: true });
   const allowed = ['nom', 'categorie', 'sous_categorie', 'couleur_principale', 'code_hex', 'sous_ton', 'motif', 'matiere', 'coupe', 'forme', 'type_col', 'ourlet', 'fermeture', 'longueur', 'poignets', 'saisons', 'formalite'];
   const raw = Object.fromEntries(Object.entries(data || {}).filter(([k]) => allowed.includes(k)));

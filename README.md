@@ -34,6 +34,7 @@ dressing-app/
    │  ├─ colorimetry.js                 # 12 saisons, palettes, CIEDE2000 (local, sans IA)
    │  ├─ laundry.js                     # panier à linge : seuils de lavage, exceptions (règle R8)
    │  ├─ productImport.js               # import depuis un lien : relais, JSON-LD / OpenGraph, fiche
+   │  ├─ shops/uniqlo.js · shops/uniqloHistory.js # UNIQLO : fiche produit ; historique d'achats → import groupé (favori)
    │  ├─ stylingRules.js                # règles R0–R7 exécutables (R7 = colorimétrie ; R8 = pièces au sale, filtrées en amont)
    │  ├─ outfitEngine.js                # générateur local de tenues
    │  ├─ ai.js                          # orchestrateur IA : nouvelles tentatives, modèles de secours, fournisseur secondaire
@@ -41,7 +42,6 @@ dressing-app/
    │  ├─ prompts.js                     # tous les prompts
    │  ├─ weather.js                     # Open-Meteo + géocodage
    │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition carrée centrée)
-   │  ├─ recenter.js                    # « Recentrer les visuels existants » (Réglages → Images)
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
    ├─ engine/
@@ -53,7 +53,8 @@ dressing-app/
    │  ├─ legacy/                        # ancien moteur 128 × 192 (silhouette femme, provisoire)
    │  └─ fabric.js                      # famille de tissu (texture de maille)
    ├─ lib/ color.js · format.js · image.js (trimAndCenterCutout) · cutoutRecolor.js (nouveau coloris, OKLab) · recolor.js
-   ├─ components/                       # UI, canevas flat-lay, PixelMannequin, AvatarControls, RetouchEditor (chargé à la demande), sélecteurs, météo
+   ├─ components/                       # UI, canevas flat-lay, PixelMannequin, AvatarControls, RetouchEditor (chargé à la demande),
+                                        # CenterEditor (recentrage), BatchImport (import groupé), DuplicateColorSheet, sélecteurs, météo
    └─ views/                            # Dressing (paquet principal) ; Ajouter, Styliste, Studio, Calendrier, Statistiques,
                                         # Essayage, Profil, Réglages chargés à la demande puis préchargés en arrière-plan
 ```

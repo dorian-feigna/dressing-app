@@ -13,8 +13,9 @@ import { isAIReady } from '../services/settings.js';
 import { GarmentForm } from '../components/GarmentForm.jsx';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
 import { Button, SectionTitle, Spinner, Toggle, portal } from '../components/ui.jsx';
-import { IconBrush, IconCamera, IconClose, IconImage, IconLink, IconRotate, IconSparkle } from '../components/Icons.jsx';
+import { IconBrush, IconCamera, IconClose, IconImage, IconLayers, IconLink, IconRotate, IconSparkle } from '../components/Icons.jsx';
 import { LinkImport } from '../components/LinkImport.jsx';
+import { BatchImport } from '../components/BatchImport.jsx';
 
 const STEP_LABEL = {
   modele: 'Téléchargement du modèle de détourage',
@@ -24,7 +25,7 @@ const STEP_LABEL = {
 
 export function AddGarmentView({ navigate, params }) {
   const { settings, addGarment, nextGarmentId, notify } = useDressing();
-  const [step, setStep] = useState(params?.lien ? 'lien' : params?.scan ? 'camera' : 'source'); // scan : viseur direct
+  const [step, setStep] = useState(params?.lot ? 'lot' : params?.lien ? 'lien' : params?.scan ? 'camera' : 'source'); // scan : viseur direct ; lot : import groupé
   const [removeBg, setRemoveBg] = useState(true);
   const [progress, setProgress] = useState({ step: 'detourage', ratio: 0 });
   const [result, setResult] = useState(null); // { blob, url, hex, ext, width, height, source, mask }
@@ -168,11 +169,12 @@ export function AddGarmentView({ navigate, params }) {
 
       {step === 'source' && (
         <div className="dr-fade space-y-5">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <SourceButton icon={<IconCamera size={22} />} title="Scanner" text="Viseur avec repère de cadrage" onClick={() => setStep('camera')} primary />
             <SourceButton icon={<IconCamera size={22} />} title="Appareil photo" text="Application photo du téléphone" onClick={() => nativeInput.current.click()} />
             <SourceButton icon={<IconImage size={22} />} title="Galerie" text="Importer une photo existante" onClick={() => galleryInput.current.click()} />
             <SourceButton icon={<IconLink size={22} />} title="Depuis un lien" text="Article acheté en ligne" onClick={() => setStep('lien')} />
+            <SourceButton icon={<IconLayers size={22} />} title="Plusieurs pièces" text="Historique UNIQLO ou liste de liens" onClick={() => setStep('lot')} />
           </div>
           <input ref={nativeInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleFile(e.target.files[0]); e.target.value = ''; }} />
           <input ref={galleryInput} type="file" accept="image/*" className="hidden" onChange={(e) => { handleFile(e.target.files[0]); e.target.value = ''; }} />
@@ -189,6 +191,10 @@ export function AddGarmentView({ navigate, params }) {
       {step === 'lien' && (
         <LinkImport relay={settings.importRelay} initialUrl={params?.lien || ''} onCancel={() => setStep('source')} onOpenSettings={() => navigate('reglages')}
           onPick={({ front, back: backBlob, fields, touched: t }) => handleFile(front, { fields, touched: t, back: backBlob })} />
+      )}
+
+      {step === 'lot' && (
+        <BatchImport lot={params?.lot} onDone={() => navigate('dressing')} onCancel={() => setStep('source')} onOpenSettings={() => navigate('reglages')} />
       )}
 
       {step === 'camera' && <CameraCapture onCancel={() => setStep('source')} onCapture={handleFile} />}

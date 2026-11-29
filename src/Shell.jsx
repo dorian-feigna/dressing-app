@@ -2,6 +2,7 @@
 // d'onglets flottante (mobile). Statistiques et Réglages : icônes de l'en-tête. Ajouter : bouton du Dressing.
 // Routage par hash (#/essayage) : bouton retour du téléphone fonctionnel, compatible GitHub Pages.
 // Anciennes adresses conservées : #/studio et #/styliste ouvrent l'onglet Essayage sur le bon panneau.
+// #/ajouter?lot=… : import groupé envoyé par le favori de l'historique d'achats UNIQLO.
 
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useDressing } from './data/DressingStore.jsx';
@@ -47,9 +48,11 @@ function prefetchViews() {
 }
 /** Vue et paramètres d'une adresse #/vue (alias résolus). */
 const routeFromHash = (fallback) => {
-  const v = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+  const [v, query = ''] = window.location.hash.replace(/^#\/?/, '').split('?');
   if (ALIASES[v]) return { view: ALIASES[v].view, params: { panneau: ALIASES[v].panneau } };
-  return { view: VIEWS[v] ? v : fallback, params: null };
+  // Import groupé : #/ajouter?lot=… (liste envoyée par le favori de l'historique d'achats)
+  const lot = v === 'ajouter' ? new URLSearchParams(query).get('lot') : null;
+  return { view: VIEWS[v] ? v : fallback, params: lot ? { lot } : null };
 };
 
 export function Shell({ initialView = 'dressing', hashRouting = true }) {

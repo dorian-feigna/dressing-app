@@ -97,8 +97,10 @@ function garmentCode(g, byId) {
  *                 sinon seule ligne restante de ce produit) → décoché ;
  *  • « horsDressing » : pochon, sous-vêtement… → décoché ;
  *  • « doublon » : même produit, même coloris qu'une ligne précédente (autre taille ou autre achat) →
- *                 décoché, à cocher si l'on possède vraiment 2 exemplaires.
- * @returns items enrichis { statut: 'nouveau'|'deja'|'horsDressing'|'doublon', dejaId, selected }
+ *                 décoché, à cocher si l'on possède vraiment 2 exemplaires ;
+ *  • « aRefaire » : déjà présent, mais créé par un import groupé sans choix de photo (date_achat renseignée,
+ *                 photo_validee absente) → coché : la photo est à choisir, la fiche est refaite au même identifiant.
+ * @returns items enrichis { statut: 'nouveau'|'deja'|'aRefaire'|'horsDressing'|'doublon', dejaId, selected }
  */
 export function preselect(items, garments) {
   const byId = Object.fromEntries(garments.map((g) => [g.id, g]));
@@ -126,5 +128,10 @@ export function preselect(items, garments) {
     if (it.code && seen.has(k) && it.statut === 'nouveau') it.statut = 'doublon';
     if (it.code) seen.set(k, true);
   }
-  return out.map((it) => ({ ...it, selected: it.statut === 'nouveau' }));
+  // 4. Pièces importées en lot avant le choix de photo : à refaire
+  for (const it of out) {
+    const g = it.statut === 'deja' && byId[it.dejaId];
+    if (g && g.date_achat && !g.photo_validee) it.statut = 'aRefaire';
+  }
+  return out.map((it) => ({ ...it, selected: it.statut === 'nouveau' || it.statut === 'aRefaire' }));
 }

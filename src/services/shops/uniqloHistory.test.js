@@ -75,6 +75,18 @@ describe('historique UNIQLO', () => {
     expect(by(11)).toMatchObject({ statut: 'doublon', selected: false }); // 2e T-shirt noir (achat de mars)
   });
 
+  it('pièces importées en lot sans choix de photo : à refaire (même identifiant), cochées', () => {
+    const dressing = [
+      ...DRESSING,
+      { id: 'vet_022', couleur_principale: 'Vert foncé', lien_achat: `${LINK('465185')}?colorDisplayCode=58`, date_achat: '2026-09-04' },
+      { id: 'vet_023', couleur_principale: 'Marron foncé', lien_achat: `${LINK('482920')}?colorDisplayCode=38`, date_achat: '2026-05-28', photo_validee: true },
+    ];
+    const res = preselect(RAW.map(normalizeItem), dressing);
+    expect(res[7]).toMatchObject({ statut: 'aRefaire', dejaId: 'vet_022', selected: true });
+    expect(res[9]).toMatchObject({ statut: 'deja', dejaId: 'vet_023', selected: false }); // photo déjà choisie
+    expect(res[0].statut).toBe('deja'); // ajouté à la main (sans date_achat) : intact
+  });
+
   it('le favori est une URL javascript: qui ouvre l’app avec la liste', () => {
     const code = bookmarkletCode('https://exemple.github.io/dressing-app/');
     expect(code.startsWith('javascript:')).toBe(true);

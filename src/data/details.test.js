@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { coupeId, coupeLabel, detailsDe, normFermeture, ourletBas } from './details3d.js';
 import { sanitizeGarment } from './schema.js';
-import { thinkingFor } from '../services/gemini.js';
+import { thinkingCandidates, thinkingFor } from '../services/gemini.js';
 
 describe('attributs structurels', () => {
   it('coupe : identifiant et libellé historique sont équivalents', () => {
@@ -40,9 +40,10 @@ describe('attributs structurels', () => {
 });
 
 describe('réflexion minimale Gemini', () => {
-  it('niveau le plus bas accepté par chaque modèle', () => {
-    expect(thinkingFor('gemini-3.8-flash')).toEqual({ thinkingLevel: 'low' });
-    expect(thinkingFor('gemini-3.5-flash-lite')).toEqual({ thinkingLevel: 'minimal' });
+  it('thinkingBudget 0 d\'abord, puis le niveau le plus bas accepté par le modèle', () => {
+    expect(thinkingCandidates('gemini-3.8-flash')).toEqual([{ thinkingBudget: 0 }, { thinkingLevel: 'low' }]);
+    expect(thinkingCandidates('gemini-3.5-flash-lite')).toEqual([{ thinkingBudget: 0 }, { thinkingLevel: 'minimal' }]);
+    expect(thinkingFor('gemini-3.8-flash')).toEqual({ thinkingBudget: 0 });
     expect(thinkingFor('gemini-2.5-flash')).toEqual({ thinkingBudget: 0 });
     expect(thinkingFor('gemini-2.5-pro')).toBe(null);
   });

@@ -12,6 +12,7 @@ import { callAI } from '../services/ai.js';
 import { CityPicker } from '../components/CityPicker.jsx';
 import { Button, Chip, Field, SectionTitle, Select, Spinner, Toggle } from '../components/ui.jsx';
 import { testRelay } from '../services/productImport.js';
+import { cutoutPaths, recenterAll } from '../services/recenter.js';
 
 function Block({ title, children, desc }) {
   return (
@@ -22,6 +23,42 @@ function Block({ title, children, desc }) {
       </div>
       <div className="space-y-5">{children}</div>
     </section>
+  );
+}
+
+/** Recadrage des découpes déjà enregistrées (carré standard, marge 10 %, pièce centrée). */
+function RecenterBlock({ img, notify }) {
+  const { dressing, getImageUrl, replaceImage } = useDressing();
+  const [progress, setProgress] = useState(null); // { done, total }
+  const [report, setReport] = useState(null);
+  const total = cutoutPaths(dressing.vetements).length;
+
+  async function run() {
+    setReport(null);
+    setProgress({ done: 0, total });
+    const r = await recenterAll({
+      garments: dressing.vetements, getImageUrl, replaceImage, size: img.maxSize, quality: img.quality,
+      onProgress: ({ done, total: t }) => setProgress({ done, total: t }),
+    });
+    setProgress(null);
+    setReport(r);
+    notify(`${r.recentered} visuel(s) recentré(s), ${r.skipped} déjà au format.${r.failed.length ? ` ${r.failed.length} échec(s).` : ''}`, r.failed.length ? 'error' : 'info');
+  }
+
+  return (
+    <div className="border-t border-line pt-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="ghost" size="sm" disabled={!!progress || !total} onClick={run}>
+          {progress ? <Spinner /> : null} Recentrer les visuels existants
+        </Button>
+        <span className="text-[12px] text-faint">
+          {progress ? `${progress.done} / ${progress.total}…` : `${total} visuel(s) · carré ${img.maxSize} px, marge 10 %, pièce centrée`}
+        </span>
+      </div>
+      {report?.failed.length > 0 && (
+        <ul className="mt-2 list-disc pl-5 text-[12px] text-muted">{report.failed.map((f) => <li key={f}>{f}</li>)}</ul>
+      )}
+    </div>
   );
 }
 
@@ -189,7 +226,7 @@ export function SettingsView() {
         <div className="space-y-4 rounded-dr-lg border border-line p-4">
           <div className="text-[13px] font-semibold">1 · Gemini</div>
           <Field label="Clé API Gemini"><input className="dr-input font-mono text-[12px]" type="password" value={gem.apiKey} onChange={(e) => setGem({ ...gem, apiKey: e.target.value.trim() })} autoComplete="off" /></Field>
-          <Field label="Modèle principal" hint="« gemini-flash-latest » suit la dernière version Flash.">
+          <Field label="Modèle principal" hint="Par défaut gemini-3.8-flash (précis), avec gemini-3.5-flash-lite (rapide) en secours.">
             {models.length ? <Select value={gem.model} onChange={(v) => setGem({ ...gem, model: v, fallbacks: pickFallbacks(models, v) })} options={models.map((m) => ({ value: m.id, label: `${m.label} (${m.id})` }))} />
               : <input className="dr-input font-mono text-[12px]" value={gem.model} onChange={(e) => setGem({ ...gem, model: e.target.value.trim() })} />}
           </Field>
@@ -246,16 +283,17 @@ export function SettingsView() {
         <p className="text-[12px] text-faint">Si la localisation est refusée, la ville fixe sert de repli.</p>
       </Block>
 
-      <Block title="Images" desc="Traitement 100 % local. Le WebP divise le poids par 2 à 4 par rapport au PNG, transparence conservée.">
+      <Block title="Images" desc="Traitement 100 % local. Chaque découpe est recadrée en carré, pièce centrée avec 10 % de marge. Le WebP divise le poids par 2 à 4 par rapport au PNG, transparence conservée.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Format"><Select value={img.format} onChange={(v) => setImg('format', v)} options={[{ value: 'image/webp', label: 'WebP (recommandé)' }, { value: 'image/png', label: 'PNG' }]} /></Field>
-          <Field label="Côté maximal"><Select value={String(img.maxSize)} onChange={(v) => setImg('maxSize', Number(v))} options={['600', '800', '1000', '1200'].map((v) => ({ value: v, label: `${v} px` }))} /></Field>
+          <Field label="Taille du carré"><Select value={String(img.maxSize)} onChange={(v) => setImg('maxSize', Number(v))} options={['600', '800', '1000', '1200'].map((v) => ({ value: v, label: `${v} × ${v} px${v === '800' ? ' (standard)' : ''}` }))} /></Field>
           <Field label="Modèle de détourage"><Select value={img.model} onChange={(v) => setImg('model', v)} options={[{ value: 'isnet_quint8', label: 'Rapide (plus léger)' }, { value: 'isnet_fp16', label: 'Équilibré (recommandé)' }, { value: 'isnet', label: 'Précis (plus lourd)' }]} /></Field>
           <div className="sm:col-span-2"><Toggle checked={img.keepOriginals} onChange={(v) => setImg('keepOriginals', v)} label="Conserver la photo d'origine et le masque (retouche possible plus tard, ≈ 200 Ko par pièce)" /></div>
           <Field label={`Normalisation de l'exposition · ${Math.round(img.exposure * 100)} %`}>
             <input type="range" min="0" max="1" step="0.05" value={img.exposure} onChange={(e) => setImg('exposure', Number(e.target.value))} className="w-full accent-[var(--dr-color-ink)]" />
           </Field>
         </div>
+        <RecenterBlock img={img} notify={notify} />
       </Block>
 
       <Block title="Données" desc="Export des trois fichiers JSON pour sauvegarde ou import dans l'application centrale.">

@@ -3,12 +3,13 @@
 //   1. loadSource      : photo réduite à 1600 px max (canvas « source », conservé tel quel)
 //   2. segment         : masque alpha 0–255 (une valeur par pixel de la source)
 //   3. RetouchEditor   : corrections manuelles du masque (facultatif)
-//   4. finalizeCutout  : source × masque → rognage → exposition → 800 px → WebP/PNG
+//   4. finalizeCutout  : source × masque → exposition → trimAndCenterCutout (carré 800 × 800, marge 10 %,
+//                        pièce centrée) → WebP/PNG
 // La source (JPEG) et le masque (PNG en niveaux de gris) peuvent être conservés dans le dépôt (originals/)
 // pour retoucher plus tard sans re-détourer.
 // Licence de la bibliothèque : AGPL-3.0 — sans incidence pour un usage personnel.
 
-import { blobToCanvas, canvasToBlob, dominantColor, hasTransparency, normalizeExposure, resizeCanvas, trimTransparent } from '../lib/image.js';
+import { blobToCanvas, canvasToBlob, dominantColor, hasTransparency, normalizeExposure, resizeCanvas, trimAndCenterCutout } from '../lib/image.js';
 
 export const SOURCE_MAX = 1600;
 
@@ -66,11 +67,14 @@ export function applyMask(source, mask) {
   return out;
 }
 
-/** Découpe finale prête à stocker. */
+/**
+ * Découpe finale prête à stocker, exécutée à chaque sortie de @imgly/background-removal (ajout, photo du dos,
+ * retouche) : exposition, puis recadrage carré centré (maxSize × maxSize, 800 par défaut, marge 10 %).
+ */
 export async function finalizeCutout(source, mask, { maxSize = 800, format = 'image/webp', quality = 0.9, exposure = 0.5 } = {}) {
-  let canvas = trimTransparent(applyMask(source, mask), 0.03);
-  normalizeExposure(canvas, exposure);
-  canvas = resizeCanvas(canvas, maxSize);
+  const masked = applyMask(source, mask);
+  normalizeExposure(masked, exposure);
+  const canvas = trimAndCenterCutout(masked, { size: maxSize });
   let blob = await canvasToBlob(canvas, format, quality);
   if (format === 'image/webp' && blob.type !== 'image/webp') blob = await canvasToBlob(canvas, 'image/png'); // navigateur sans encodeur WebP
   return { blob, hex: dominantColor(canvas), width: canvas.width, height: canvas.height, ext: blob.type === 'image/webp' ? 'webp' : 'png' };

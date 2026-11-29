@@ -1,5 +1,5 @@
-// Traitement d'image côté client : rognage de la transparence, normalisation douce du contraste,
-// redimensionnement, encodage WebP/PNG, couleur dominante. Logique identique à process_wardrobe.py.
+// Traitement d'image côté client : rognage de la transparence, recadrage carré centré (trimAndCenterCutout),
+// normalisation douce du contraste, redimensionnement, encodage WebP/PNG, couleur dominante.
 
 import { rgbToHex } from './color.js';
 
@@ -62,6 +62,79 @@ export function trimTransparent(canvas, paddingRatio = 0.03, alphaThreshold = 12
   out.width = cw + pad * 2; out.height = ch + pad * 2;
   out.getContext('2d').drawImage(canvas, minX, minY, cw, ch, pad, pad, cw, ch);
   return out;
+}
+
+/**
+ * Boîte englobante des pixels visibles (alpha > seuil) d'un tableau RGBA.
+ * @returns {{ minX, minY, maxX, maxY } | null} null si l'image est entièrement transparente
+ */
+export function findOpaqueBounds(data, w, h, alphaThreshold = 15) {
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4 + 3;
+    for (let x = 0; x < w; x++) {
+      if (data[row + x * 4] <= alphaThreshold) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return maxX < 0 ? null : { minX, minY, maxX, maxY };
+}
+
+/**
+ * Placement homothétique d'un rognage dans un carré size × size avec une marge uniforme (ratio de size) :
+ * zone utile = size × (1 − 2 × margin) ; échelle = min(utile / largeur, utile / hauteur) ;
+ * dx = (size − largeurFinale) / 2, dy = (size − hauteurFinale) / 2 (centrage strict).
+ */
+export function centerPlacement(cropW, cropH, size = 800, margin = 0.1) {
+  const inner = size * (1 - 2 * margin);
+  const scale = Math.min(inner / cropW, inner / cropH);
+  const fw = Math.max(1, Math.round(cropW * scale));
+  const fh = Math.max(1, Math.round(cropH * scale));
+  return { scale, fw, fh, dx: Math.round((size - fw) / 2), dy: Math.round((size - fh) / 2) };
+}
+
+/**
+ * Recadrage automatique d'une découpe : boîte englobante des pixels visibles (alpha > 15), puis dessin centré
+ * dans un carré standard 800 × 800 avec 10 % de marge sur chaque bord (zone utile 640 × 640).
+ * Les pixels quasi transparents (halo du détourage, alpha ≤ seuil) sont effacés au passage.
+ * @param canvas découpe RGBA (sortie du détourage)
+ * @returns nouveau canvas size × size
+ */
+export function trimAndCenterCutout(canvas, { size = 800, margin = 0.1, alphaThreshold = 15 } = {}) {
+  const ctx = canvas.getContext('2d');
+  const { width: w, height: h } = canvas;
+  const im = ctx.getImageData(0, 0, w, h);
+  const b = findOpaqueBounds(im.data, w, h, alphaThreshold);
+  if (!b) throw new Error('Image entièrement transparente : le détourage a échoué.');
+  for (let i = 3; i < im.data.length; i += 4) if (im.data[i] <= alphaThreshold) im.data[i] = 0;
+  const cw = b.maxX - b.minX + 1, ch = b.maxY - b.minY + 1;
+  const crop = document.createElement('canvas');
+  crop.width = cw; crop.height = ch;
+  crop.getContext('2d').putImageData(im, -b.minX, -b.minY, b.minX, b.minY, cw, ch);
+
+  const { fw, fh, dx, dy } = centerPlacement(cw, ch, size, margin);
+  // Réduction par paliers (qualité) ; agrandissement direct avec lissage haute qualité
+  const scaled = fw < cw ? resizeCanvas(crop, Math.max(fw, fh)) : crop;
+  const out = document.createElement('canvas');
+  out.width = size; out.height = size;
+  const octx = out.getContext('2d');
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(scaled, dx, dy, fw, fh);
+  return out;
+}
+
+/** Vrai si la découpe est déjà au format standard (carré size, pièce centrée à ±2 px, marge respectée). */
+export function isCenteredCutout(canvas, { size = 800, margin = 0.1, alphaThreshold = 15 } = {}) {
+  if (canvas.width !== size || canvas.height !== size) return false;
+  const b = findOpaqueBounds(canvas.getContext('2d').getImageData(0, 0, size, size).data, size, size, alphaThreshold);
+  if (!b) return false;
+  const left = b.minX, right = size - 1 - b.maxX, top = b.minY, bottom = size - 1 - b.maxY;
+  const inner = size * (1 - 2 * margin);
+  const longest = Math.max(b.maxX - b.minX + 1, b.maxY - b.minY + 1);
+  return Math.abs(left - right) <= 2 && Math.abs(top - bottom) <= 2 && Math.abs(longest - inner) <= 3;
 }
 
 /**
@@ -149,13 +222,13 @@ export function dominantColor(canvas) {
 }
 
 /**
- * Image allégée pour l'analyse IA : plus grand côté ≤ maxSide, JPEG qualité 0,8 sur fond blanc (la transparence
+ * Image allégée pour l'analyse IA : plus grand côté ≤ maxSide, JPEG qualité 0,75 sur fond blanc (la transparence
  * d'une photo détourée deviendrait noire en JPEG). Rendu sur un canevas hors écran (OffscreenCanvas) quand le
  * navigateur le permet : le fil principal reste libre pendant l'encodage.
  * Une photo de smartphone (≈ 4 000 px, 3 à 6 Mo) devient ≈ 30 à 60 Ko : ~100 fois moins de données à encoder
  * en Base64, à téléverser et à décoder côté Gemini.
  */
-export async function imageForAI(blob, { maxSide = 512, quality = 0.8, type = 'image/jpeg' } = {}) {
+export async function imageForAI(blob, { maxSide = 512, quality = 0.75, type = 'image/jpeg' } = {}) {
   const bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob).catch(() => null) : null;
   const src = bitmap || await blobToCanvas(blob);
   const w0 = src.width, h0 = src.height;

@@ -2,10 +2,12 @@
 //  • Historique d'achats UNIQLO : le favori « Envoyer vers Garde-robe », cliqué sur la page
 //    Mon compte › Historique des achats › Produits, ouvre l'app avec la liste (#/ajouter?lot=…).
 //  • Liens collés (un par ligne, toute boutique) : chaque page est lue comme un import depuis un lien.
-// Avant l'import : pièces déjà présentes, hors dressing (pochon, sous-vêtements) et doublons décochés.
-// Pour chaque pièce cochée, à la suite : photo à plat du coloris acheté (via le relais) → détourage local →
-// fiche pré-remplie (nom, catégorie, matière, couleur, taille, date d'achat, lien, prix affiché aujourd'hui)
-// → enregistrement ; l'analyse IA (col, ourlet, fermeture…) suit en file d'attente, sans écraser ces champs.
+// Avant l'import : pièces déjà présentes, hors dressing (pochon, sous-vêtements) et doublons décochés ; pièces
+// importées en lot avant le choix de photo (« à refaire ») cochées.
+// Pour chaque pièce cochée, à la suite : CHOIX DE LA PHOTO (PhotoPicker : vignettes, personne détectée, coloris
+// acheté appliqué) → détourage local → aperçu → validation → fiche pré-remplie (nom, catégorie, matière, couleur,
+// taille, date d'achat, lien) → enregistrement. L'analyse IA (col, ourlet, fermeture…) suit en file d'attente.
+// « À refaire » : la fiche est refaite au même identifiant (ports, tenues et journal conservés).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
@@ -13,30 +15,35 @@ import { newGarment, sanitizeGarment } from '../data/schema.js';
 import { nameFromHex, undertoneFromHex } from '../lib/color.js';
 import { todayISO } from '../lib/format.js';
 import { encodeMask, encodeSource, processGarmentPhoto } from '../services/backgroundRemoval.js';
-import { importProduct, productToGarment, relayFetch } from '../services/productImport.js';
-import { findPrice, priceApiUrl } from '../services/shops/uniqlo.js';
-import { bookmarkletCode, decodeLot, preselect, productCode } from '../services/shops/uniqloHistory.js';
+import { importProduct, productToGarment } from '../services/productImport.js';
+import { bookmarkletCode, colorCodeOf, decodeLot, preselect, productCode } from '../services/shops/uniqloHistory.js';
 import { isAIReady } from '../services/settings.js';
+import { PhotoPicker } from './PhotoPicker.jsx';
 import { Button, Spinner, cx } from './ui.jsx';
 import { IconCheck, IconCopy } from './Icons.jsx';
 
 const STATUT = {
   nouveau: { label: 'Nouveau', cls: 'bg-accent-soft text-accent' },
+  aRefaire: { label: 'Photo à choisir', cls: 'bg-warn-soft text-warn' },
   deja: { label: 'Déjà dans le dressing', cls: 'bg-surface-2 text-muted' },
   horsDressing: { label: 'Hors dressing', cls: 'bg-surface-2 text-muted' },
   doublon: { label: 'Doublon possible', cls: 'bg-warn-soft text-warn' },
 };
 
+/** Champs remis à zéro quand une fiche est refaite (ils seront relus par l'IA sur la bonne photo). */
+const CHAMPS_IA = ['categorie', 'sous_categorie', 'matiere', 'coupe', 'motif', 'saisons', 'formalite', 'forme', 'longueur', 'col', 'type_col', 'ourlet', 'fermeture', 'poignets'];
+
 /** Identifiant suivant (vet_022 → vet_023) sans attendre le rafraîchissement de l'état. */
 const bump = (id, n) => id.replace(/(\d+)$/, (d) => String(Number(d) + n).padStart(d.length, '0'));
 
 export function BatchImport({ lot, onDone, onCancel, onOpenSettings }) {
-  const { garments, garmentsById, settings, addGarment, nextGarmentId, notify, analyzePending } = useDressing();
+  const { garments, garmentsById, settings, addGarment, replaceGarmentPhoto, nextGarmentId, notify, analyzePending } = useDressing();
   const [items, setItems] = useState(() => (lot ? preselect(decodeLot(lot), garments) : []));
   const [links, setLinks] = useState('');
-  const [progress, setProgress] = useState({}); // { [key]: { state: 'attente'|'cours'|'ok'|'erreur', message } }
-  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState({}); // { [key]: { state: 'attente'|'cours'|'ok'|'passe'|'erreur', message } }
+  const [queue, setQueue] = useState(null); // { list: items à traiter, index, firstId, added }
   const relayOk = Boolean(settings.importRelay?.url && settings.importRelay?.key);
+  const ai = isAIReady(settings) && settings.gemini.autoAnalyze;
 
   // L'adresse contenait la liste : on la retire (retour arrière propre, pas de réimport au rechargement)
   useEffect(() => { if (lot) window.history.replaceState(null, '', `${window.location.pathname}#/ajouter`); }, [lot]);
@@ -44,74 +51,101 @@ export function BatchImport({ lot, onDone, onCancel, onOpenSettings }) {
   const selected = items.filter((it) => it.selected);
   const toggle = (key) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, selected: !x.selected } : x)));
   const counts = useMemo(() => items.reduce((c, it) => ({ ...c, [it.statut]: (c[it.statut] || 0) + 1 }), {}), [items]);
+  const running = Boolean(queue && queue.index < queue.list.length);
+  const done = Boolean(queue && queue.index >= queue.list.length);
+  const current = running ? queue.list[queue.index] : null;
 
   function fromLinks() {
     const urls = [...new Set(links.split(/\s+/).filter((u) => /^https?:\/\//.test(u)))];
-    const list = urls.map((u, i) => ({ key: `lien-${i}`, nom: '', image: '', lien: u, code: productCode(u), colorCode: '', couleur: '', taille: '', dateAchat: '', parLien: true, nonVetement: false }));
+    const list = urls.map((u, i) => ({ key: `lien-${i}`, nom: '', image: '', lien: u, code: productCode(u), colorCode: colorCodeOf(u), couleur: '', taille: '', dateAchat: '', parLien: true, nonVetement: false }));
     setItems(preselect(list, garments).map((it) => ({ ...it, selected: it.statut !== 'deja' })));
   }
 
-  /** Une pièce : photo → détourage → fiche → enregistrement. */
-  async function importOne(it, id) {
-    const relay = settings.importRelay;
-    const img = settings.images;
-    let photo, fields, touched;
-    if (it.parLien) {
-      const res = await importProduct(relay, it.lien);
-      photo = res.photos[0].blob;
-      ({ fields, touched } = res);
-    } else {
-      photo = await (await relayFetch(relay, it.image)).blob();
-      let prix = null;
-      try {
-        const pr = findPrice(await (await relayFetch(relay, priceApiUrl({ region: 'fr', lang: 'fr', productId: `E${it.code}-000`, priceGroup: '00' }))).json());
-        if (pr && /EUR|€/i.test(pr.devise || 'EUR')) prix = pr.prix;
-      } catch { /* prix facultatif */ }
-      ({ fields, touched } = productToGarment({
-        nom: it.nom, marque: 'UNIQLO', url: it.lien, prix, devise: 'EUR', categorie: '', matiere: '', description: it.nom, couleur: it.couleur,
-      }));
-    }
-    const out = await processGarmentPhoto(photo, { removeBg: true, model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure });
-    const ai = isAIReady(settings) && settings.gemini.autoAnalyze;
-    const item = sanitizeGarment({
-      ...newGarment(id, out.ext),
+  function start() {
+    setProgress(Object.fromEntries(selected.map((it) => [it.key, { state: 'attente' }])));
+    setQueue({ list: selected, index: 0, firstId: nextGarmentId(), added: 0 });
+  }
+  const mark = (key, state, message) => setProgress((p) => ({ ...p, [key]: { state, message } }));
+  const next = (addedNow = 0) => setQueue((q) => ({ ...q, index: q.index + 1, added: q.added + addedNow }));
+  useEffect(() => { if (current) mark(current.key, 'cours'); }, [current]);
+  // Fin de la file : bilan et analyse IA des nouvelles fiches
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!done || reported.current) return;
+    reported.current = true;
+    const vals = Object.values(progress);
+    const ok = vals.filter((p) => p.state === 'ok').length;
+    notify(`${ok} pièce(s) enregistrée(s)${vals.some((p) => p.state === 'erreur') ? ', avec des échecs' : ''}.`);
+    if (ok && isAIReady(settings)) analyzePending();
+  }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Champs de la fiche lus dans l'historique (ou la page produit pour un lien collé). */
+  function fieldsOf(it, extra = {}) {
+    const p = { nom: it.nom, marque: 'UNIQLO', url: it.lien, prix: null, devise: 'EUR', categorie: '', matiere: '', description: it.nom, couleur: it.couleur, ...extra };
+    return productToGarment(p);
+  }
+
+  /** Photo validée → enregistrement (nouvelle fiche, ou fiche refaite au même identifiant). */
+  async function save(it, photo, fieldsTouched = fieldsOf(it)) {
+    const { fields, touched } = fieldsTouched;
+    const extras = settings.images.keepOriginals && photo.source && photo.mask
+      ? { sourceBlob: await encodeSource(photo.source), maskBlob: await encodeMask(photo.mask, photo.source.width, photo.source.height) }
+      : {};
+    const common = {
       ...fields,
-      couleur_principale: fields.couleur_principale || nameFromHex(out.hex),
-      code_hex: out.hex,
-      sous_ton: undertoneFromHex(out.hex),
-      date_ajout: it.dateAchat || todayISO(),
+      couleur_principale: fields.couleur_principale || nameFromHex(photo.hex),
+      code_hex: photo.hex,
+      sous_ton: undertoneFromHex(photo.hex),
       ...(it.dateAchat ? { date_achat: it.dateAchat } : {}),
       ...(it.taille ? { taille: it.taille } : {}),
+      photo_validee: true,
       ...(ai ? { a_analyser: true, champs_saisis: [...new Set([...touched, 'couleur_principale', 'code_hex', 'sous_ton'])] } : {}),
-    });
-    const extras = img.keepOriginals ? { sourceBlob: await encodeSource(out.source), maskBlob: await encodeMask(out.mask, out.source.width, out.source.height) } : {};
-    await addGarment(item, out.blob, extras);
-    return item;
-  }
-
-  async function run() {
-    setRunning(true);
-    const todo = selected;
-    setProgress(Object.fromEntries(todo.map((it) => [it.key, { state: 'attente' }])));
-    const first = nextGarmentId();
-    let ok = 0;
-    for (let i = 0; i < todo.length; i++) {
-      const it = todo[i];
-      setProgress((p) => ({ ...p, [it.key]: { state: 'cours' } }));
-      try {
-        const saved = await importOne(it, bump(first, ok));
-        ok++;
-        setProgress((p) => ({ ...p, [it.key]: { state: 'ok', message: saved.id } }));
-      } catch (e) {
-        setProgress((p) => ({ ...p, [it.key]: { state: 'erreur', message: e.message } }));
-      }
+    };
+    if (it.statut === 'aRefaire' && garmentsById[it.dejaId]) {
+      const g = garmentsById[it.dejaId];
+      const defaults = newGarment(g.id);
+      const reset = Object.fromEntries(CHAMPS_IA.map((k) => [k, defaults[k]]));
+      await replaceGarmentPhoto(g, { blob: photo.blob, ext: photo.ext, ...extras }, sanitizeGarment({ ...g, ...reset, ...common }));
+      return g.id;
     }
-    setRunning(false);
-    notify(`${ok} pièce(s) ajoutée(s)${ok < todo.length ? `, ${todo.length - ok} échec(s)` : ''}.`, ok < todo.length ? 'error' : 'info');
-    if (ok && isAIReady(settings)) analyzePending();
+    const id = bump(queue.firstId, queue.added);
+    const item = sanitizeGarment({ ...newGarment(id, photo.ext), ...common, date_ajout: it.dateAchat || todayISO() });
+    await addGarment(item, photo.blob, extras);
+    return id;
   }
 
-  const done = Object.values(progress).length > 0 && !running;
+  async function onValidate(photo) {
+    const it = current;
+    mark(it.key, 'cours', 'Enregistrement…');
+    try {
+      const id = await save(it, photo);
+      mark(it.key, 'ok', id);
+      next(it.statut === 'aRefaire' ? 0 : 1);
+    } catch (e) {
+      mark(it.key, 'erreur', e.message);
+      next();
+    }
+  }
+
+  // Lien collé hors UNIQLO : pas de choix de photo possible ici → première photo de la page, détourée
+  useEffect(() => {
+    if (!current || (current.code && current.colorCode)) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await importProduct(settings.importRelay, current.lien);
+        const img = settings.images;
+        const out = await processGarmentPhoto(res.photos[0].blob, { removeBg: true, model: img.model, maxSize: img.maxSize, format: img.format, quality: img.quality, exposure: img.exposure });
+        if (!alive) return;
+        const id = await save(current, { blob: out.blob, ext: out.ext, hex: out.hex, source: out.source, mask: out.mask }, { fields: res.fields, touched: res.touched });
+        mark(current.key, 'ok', id);
+        next(current.statut === 'aRefaire' ? 0 : 1);
+      } catch (e) {
+        if (alive) { mark(current.key, 'erreur', e.message); next(); }
+      }
+    })();
+    return () => { alive = false; };
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!items.length) {
     return <LotSetup links={links} setLinks={setLinks} onLinks={fromLinks} onCancel={onCancel} />;
@@ -122,11 +156,12 @@ export function BatchImport({ lot, onDone, onCancel, onOpenSettings }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-[13px] text-muted">
           {items.length} article(s) reçu(s) · <span className="text-ink">{selected.length} coché(s)</span>
-          {counts.deja ? ` · ${counts.deja} déjà dans le dressing` : ''}{counts.horsDressing ? ` · ${counts.horsDressing} hors dressing` : ''}{counts.doublon ? ` · ${counts.doublon} doublon(s) possible(s)` : ''}
+          {counts.aRefaire ? ` · ${counts.aRefaire} photo(s) à choisir` : ''}{counts.deja ? ` · ${counts.deja} déjà dans le dressing` : ''}
+          {counts.horsDressing ? ` · ${counts.horsDressing} hors dressing` : ''}{counts.doublon ? ` · ${counts.doublon} doublon(s) possible(s)` : ''}
         </p>
-        {!running && !done && (
+        {!queue && (
           <div className="flex gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, selected: x.statut === 'nouveau' })))}>Présélection</Button>
+            <Button size="sm" variant="ghost" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, selected: x.statut === 'nouveau' || x.statut === 'aRefaire' })))}>Présélection</Button>
             <Button size="sm" variant="ghost" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, selected: false })))}>Tout décocher</Button>
           </div>
         )}
@@ -146,8 +181,8 @@ export function BatchImport({ lot, onDone, onCancel, onOpenSettings }) {
           const deja = it.dejaId && garmentsById[it.dejaId];
           return (
             <li key={it.key}>
-              <label className={cx('flex items-center gap-3 px-3 py-2.5', !running && !done && 'cursor-pointer hover:bg-surface-2')}>
-                <input type="checkbox" className="h-4 w-4 shrink-0 accent-[var(--dr-color-ink)]" checked={it.selected} disabled={running || done} onChange={() => toggle(it.key)} />
+              <label className={cx('flex items-center gap-3 px-3 py-2.5', !queue && 'cursor-pointer hover:bg-surface-2')}>
+                <input type="checkbox" className="h-4 w-4 shrink-0 accent-[var(--dr-color-ink)]" checked={it.selected} disabled={Boolean(queue)} onChange={() => toggle(it.key)} />
                 <span className="flex h-14 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-surface-2">
                   {it.image ? <img src={it.image} alt="" referrerPolicy="no-referrer" loading="lazy" className="h-full w-full object-contain" /> : <span className="text-[10px] text-faint">lien</span>}
                 </span>
@@ -156,7 +191,7 @@ export function BatchImport({ lot, onDone, onCancel, onOpenSettings }) {
                   <span className="block truncate text-[12px] text-muted">
                     {[it.couleur, it.taille && `taille ${it.taille}`, it.dateAchat && `acheté le ${it.dateAchat.split('-').reverse().join('/')}`].filter(Boolean).join(' · ')}
                   </span>
-                  {deja && <span className="block truncate text-[11px] text-faint">Fiche existante : {deja.nom} ({deja.couleur_principale}, {deja.id})</span>}
+                  {deja && <span className="block truncate text-[11px] text-faint">{it.statut === 'aRefaire' ? 'Fiche refaite au même identifiant : ' : 'Fiche existante : '}{deja.nom} ({deja.couleur_principale}, {deja.id})</span>}
                   {pr?.state === 'erreur' && <span className="block text-[11px] text-bad">{pr.message}</span>}
                 </span>
                 {pr ? (
@@ -164,6 +199,7 @@ export function BatchImport({ lot, onDone, onCancel, onOpenSettings }) {
                     {pr.state === 'attente' && <span className="text-faint">En attente</span>}
                     {pr.state === 'cours' && <Spinner />}
                     {pr.state === 'ok' && <span className="flex items-center gap-1 text-ok"><IconCheck size={14} /> {pr.message}</span>}
+                    {pr.state === 'passe' && <span className="text-faint">Passé</span>}
                     {pr.state === 'erreur' && <span className="text-bad">Échec</span>}
                   </span>
                 ) : <span className={cx('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium', st.cls)}>{st.label}</span>}
@@ -173,24 +209,36 @@ export function BatchImport({ lot, onDone, onCancel, onOpenSettings }) {
         })}
       </ul>
 
-      {counts.doublon > 0 && !done && (
-        <p className="text-[12px] text-muted">« Doublon possible » : même article et même coloris qu&apos;une autre ligne (autre taille ou autre achat). Coche-le si tu possèdes vraiment plusieurs exemplaires.</p>
+      {(counts.doublon > 0 || counts.aRefaire > 0) && !queue && (
+        <ul className="space-y-1 text-[12px] text-muted">
+          {counts.aRefaire > 0 && <li>« Photo à choisir » : pièce déjà importée sans choix de photo ; sa fiche sera refaite avec la photo que tu choisis (ports et tenues conservés).</li>}
+          {counts.doublon > 0 && <li>« Doublon possible » : même article et même coloris qu&apos;une autre ligne (autre taille ou autre achat). Coche-le si tu possèdes vraiment plusieurs exemplaires.</li>}
+        </ul>
       )}
 
       <div className="flex flex-wrap justify-end gap-2">
         {done ? (
           <Button onClick={onDone}>Voir le dressing</Button>
-        ) : (
+        ) : !queue && (
           <>
-            <Button variant="secondary" onClick={onCancel} disabled={running}>Annuler</Button>
-            <Button onClick={run} disabled={running || !selected.length || !relayOk}>
-              {running ? <Spinner className="border-t-surface" /> : null}
-              {running ? `Import en cours (${Object.values(progress).filter((p) => p.state === 'ok' || p.state === 'erreur').length}/${selected.length})…` : `Importer ${selected.length} pièce(s)`}
-            </Button>
+            <Button variant="secondary" onClick={onCancel}>Annuler</Button>
+            <Button onClick={start} disabled={!selected.length || !relayOk}>Choisir les photos et importer ({selected.length})</Button>
           </>
         )}
       </div>
-      {running && <p className="text-right text-[12px] text-faint">Garde cet onglet ouvert : chaque pièce est détourée sur cet appareil (quelques secondes chacune).</p>}
+
+      {current && current.code && current.colorCode && (
+        <PhotoPicker
+          key={current.key}
+          title={`${queue.index + 1} / ${queue.list.length} · ${current.nom || 'Article'}`}
+          subtitle={[current.couleur, current.taille && `taille ${current.taille}`].filter(Boolean).join(' · ')}
+          code={current.code} colorCode={current.colorCode} couleur={current.couleur}
+          validateLabel={queue.index + 1 < queue.list.length ? 'Valider et passer au suivant' : 'Valider'}
+          onValidate={onValidate}
+          onSkip={() => { mark(current.key, 'passe'); next(); }}
+          onCancel={() => { setProgress((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.state === 'attente' || v.state === 'cours' ? { state: 'passe' } : v]))); setQueue((q) => ({ ...q, index: q.list.length })); }}
+        />
+      )}
     </div>
   );
 }

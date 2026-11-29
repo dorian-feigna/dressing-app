@@ -201,6 +201,39 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
 
     /** « J'ai lancé une machine » : compteurs de lavage remis à zéro. */
     washGarments: (ids, date = todayISO()) => ids.length && dispatch({ collection: 'dressing', type: 'garment.wash', payload: { ids, date } }),
+    /**
+     * Nouvelle photo pour une pièce existante (photo boutique choisie) : découpe, et photo d'origine + masque
+     * si fournis (sinon les anciens sont retirés de la fiche, la retouche partira de la découpe). `patch` complète
+     * la fiche (couleur, champs remis à zéro…). Usage, tenues et journal sont conservés (même identifiant).
+     */
+    async replaceGarmentPhoto(garment, { blob, ext, sourceBlob, maskBlob }, patch = {}) {
+      const path = garment.image_path?.endsWith(`.${ext}`) ? garment.image_path : `./images/${garment.id}.${ext}`;
+      const old = urlCache.current.get(path);
+      if (old) URL.revokeObjectURL(old);
+      urlCache.current.set(path, URL.createObjectURL(blob));
+      await adapter.putImage(path, blob);
+      if (garment.image_path && garment.image_path !== path) {
+        try { await adapter.deleteImage?.(garment.image_path); } catch { /* ancien fichier laissé en place */ }
+      }
+      const files = { image_path: path };
+      if (sourceBlob && maskBlob) {
+        const original = garment.original_path || `./originals/${garment.id}.jpg`;
+        const masque = garment.masque_path || `./originals/${garment.id}_masque.png`;
+        await adapter.putImage(original, sourceBlob);
+        await adapter.putImage(masque, maskBlob);
+        urlCache.current.delete(original); urlCache.current.delete(masque);
+        Object.assign(files, { original_path: original, masque_path: masque });
+      } else {
+        for (const p of [garment.original_path, garment.masque_path].filter(Boolean)) {
+          urlCache.current.delete(p);
+          try { await adapter.deleteImage?.(p); } catch { /* ancien fichier laissé en place */ }
+        }
+        Object.assign(files, { original_path: null, masque_path: null });
+      }
+      setImgVersion((v) => v + 1);
+      await dispatch({ collection: 'dressing', type: 'garment.update', payload: { id: garment.id, patch: { ...patch, ...files } } });
+      setPending(adapter.pendingCount());
+    },
     /** Remplace une image existante (même chemin) : affichage immédiat puis envoi au dépôt. */
     async replaceImage(path, blob) {
       const old = urlCache.current.get(path);

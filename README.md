@@ -25,6 +25,7 @@ dressing-app/
    │  ├─ avatar.js                      # avatar pixel art : carnation, cheveux, pilosité, yeux (relié à la colorimétrie)
    │  ├─ formes.js                      # catalogue des formes de base (longueurs, cols, manches) + déduction
    │  ├─ details3d.js                   # détails de construction : longueur, col, fermeture, poignets
+   │  ├─ duplicate.js                   # duplication d'une pièce dans un autre coloris (structure copiée, usage à zéro)
    │  ├─ operations.js                  # mutations pures sérialisables (fusion, rejeu hors ligne)
    │  ├─ DressingStore.jsx              # état React + actions métier
    │  ├─ idb.js                         # IndexedDB (images)
@@ -39,7 +40,8 @@ dressing-app/
    │  ├─ gemini.js · openaiCompat.js    # clients Gemini et OpenAI-compatibles (OpenRouter, Groq)
    │  ├─ prompts.js                     # tous les prompts
    │  ├─ weather.js                     # Open-Meteo + géocodage
-   │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition)
+   │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition carrée centrée)
+   │  ├─ recenter.js                    # « Recentrer les visuels existants » (Réglages → Images)
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
    ├─ engine/
@@ -50,7 +52,7 @@ dressing-app/
    │  ├─ sprites/                       # patrons indexés RLE générés par l'atelier (non versionnés, régénérés avant dev/test/build)
    │  ├─ legacy/                        # ancien moteur 128 × 192 (silhouette femme, provisoire)
    │  └─ fabric.js                      # famille de tissu (texture de maille)
-   ├─ lib/ color.js · format.js · image.js
+   ├─ lib/ color.js · format.js · image.js (trimAndCenterCutout) · cutoutRecolor.js (nouveau coloris, OKLab) · recolor.js
    ├─ components/                       # UI, canevas flat-lay, PixelMannequin, AvatarControls, RetouchEditor (chargé à la demande), sélecteurs, météo
    └─ views/                            # Dressing (paquet principal) ; Ajouter, Styliste, Studio, Calendrier, Statistiques,
                                         # Essayage, Profil, Réglages chargés à la demande puis préchargés en arrière-plan

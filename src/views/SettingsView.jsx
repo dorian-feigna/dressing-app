@@ -12,6 +12,8 @@ import { callAI } from '../services/ai.js';
 import { CityPicker } from '../components/CityPicker.jsx';
 import { Button, Chip, Field, SectionTitle, Select, Spinner, Toggle } from '../components/ui.jsx';
 import { testRelay } from '../services/productImport.js';
+import { isGithubReady } from '../services/settings.js';
+import { DeviceLinkSheet } from '../components/DeviceLinkSheet.jsx';
 
 function Block({ title, children, desc }) {
   return (
@@ -58,7 +60,8 @@ function ImportRelayBlock({ settings, updateSettings, notify }) {
 }
 
 export function SettingsView() {
-  const { settings, updateSettings, adapter, pending, flush, reload, notify, skillXml, dressing, tenues, journal } = useDressing();
+  const { settings, updateSettings, adapter, pending, sync, syncing, reload, notify, skillXml, dressing, tenues, journal } = useDressing();
+  const [linkOpen, setLinkOpen] = useState(false);
   const [gh, setGh] = useState(settings.github);
   const [storage, setStorage] = useState(settings.storage);
   const [gem, setGem] = useState(settings.gemini);
@@ -175,12 +178,19 @@ export function SettingsView() {
         )}
         <Button onClick={saveStorage}>Appliquer</Button>
         <p className="text-[12px] text-faint">Source active : {adapter.label}</p>
+        {isGithubReady(settings) && (
+          <div className="rounded-dr-lg border border-line p-4">
+            <p className="mb-3 text-[13px] text-muted">Le token et les clés restent propres à chaque appareil. Pour retrouver ce dressing sur ton téléphone, scanne un QR code : il copie cette configuration en une fois.</p>
+            <Button variant="secondary" size="sm" onClick={() => setLinkOpen(true)}>Connecter un autre appareil</Button>
+          </div>
+        )}
+        {linkOpen && <DeviceLinkSheet settings={settings} notify={notify} onClose={() => setLinkOpen(false)} />}
       </Block>
 
-      <Block title="Synchronisation" desc="Hors ligne, les modifications sont mises en file d'attente et rejouées automatiquement au retour du réseau.">
+      <Block title="Synchronisation" desc="Chaque appareil relit le dépôt à l'ouverture, au retour au premier plan (au plus toutes les 30 s) et sur le bouton de synchronisation de l'en-tête. Hors ligne, les modifications sont mises en file d'attente et rejouées au retour du réseau.">
         <p className="text-[13px]">{pending ? `${pending} modification(s) en attente d’envoi.` : 'Tout est synchronisé.'}</p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => run('flush', async () => { const r = await flush(); notify(r ? `${r} élément(s) toujours en attente.` : 'Synchronisation terminée.'); })} disabled={busy === 'flush'}>Synchroniser maintenant</Button>
+          <Button variant="secondary" size="sm" onClick={() => sync()} disabled={syncing}>{syncing && <Spinner />} Synchroniser maintenant</Button>
           <Button variant="secondary" size="sm" onClick={() => run('reload', reload)}>Recharger depuis la source</Button>
         </div>
       </Block>

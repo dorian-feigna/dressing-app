@@ -46,16 +46,31 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
   }, []);
 
   // ------------------------------------------------------------------ chargement
+  const [syncing, setSyncing] = useState(false);
+  const lastSync = useRef(0);
+  const adopt = useCallback((data) => {
+    setState((s) => ({
+      ...s, status: 'ready', error: null, offline: data.offline,
+      ...Object.fromEntries(Object.keys(COLLECTIONS).map((c) => [c, data[c] || normalizeDoc(c)])),
+      skillXml: data.skillXml || bundledSkill,
+    }));
+    setPending(adapter.pendingCount());
+    lastSync.current = Date.now();
+  }, [adapter]);
+
+  /** Vignettes : on relit chaque image (l'adaptateur retélécharge celles modifiées sur un autre appareil). */
+  const refreshImages = useCallback(() => {
+    const old = [...urlCache.current.values()];
+    urlCache.current.clear();
+    setImgVersion((v) => v + 1);
+    setTimeout(() => old.forEach((u) => URL.revokeObjectURL(u)), 10000);
+  }, []);
+
   const reload = useCallback(async () => {
     setState((s) => ({ ...s, status: s.status === 'ready' ? 'ready' : 'loading', error: null }));
     try {
       const data = await adapter.loadAll();
-      setState((s) => ({
-        ...s, status: 'ready', offline: data.offline,
-        ...Object.fromEntries(Object.keys(COLLECTIONS).map((c) => [c, data[c] || normalizeDoc(c)])),
-        skillXml: data.skillXml || bundledSkill,
-      }));
-      setPending(adapter.pendingCount());
+      adopt(data);
       // Migration : la morphologie était un réglage de l'appareil (settings.mannequin) avant profil.json
       const old = settings.mannequin;
       if (!data.offline && data.profil && !data.profil.updated_at && old && (old.sexe || old.taille !== 178 || old.epaules !== 1 || old.tour_taille !== 1 || old.hanches !== 1 || old.finition)) {
@@ -68,7 +83,7 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     } catch (e) {
       setState((s) => ({ ...s, status: 'error', error: e.message }));
     }
-  }, [adapter, notify]);
+  }, [adapter, notify, adopt]);
 
   useEffect(() => {
     urlCache.current.forEach((u) => URL.revokeObjectURL(u));
@@ -361,6 +376,54 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     return remaining;
   }, [adapter, notify]);
 
+  /**
+   * Synchronisation (bouton de l'en-tête, retour au premier plan) : envoie la file d'attente, relit le dépôt,
+   * puis rafraîchit les vignettes. En cas d'échec, les données affichées sont conservées.
+   * silent : pas de message de réussite (synchronisation automatique).
+   */
+  const syncRun = useRef(false);
+  const sync = useCallback(async ({ silent = false } = {}) => {
+    if (syncRun.current || stateRef.current.status !== 'ready') return;
+    if (Object.values(inflight.current).some((n) => n > 0) || profilPatch.current) return; // écriture en cours
+    syncRun.current = true;
+    setSyncing(true);
+    try {
+      if (adapter.pendingCount()) {
+        const { errors } = await adapter.flush();
+        errors.forEach((m) => notify(m, 'error'));
+      }
+      const data = await adapter.loadAll();
+      adopt(data);
+      refreshImages();
+      if (silent) return;
+      if (adapter.kind === 'local') notify('Démo locale : ces données ne sont que sur cet appareil. Connecte le dépôt GitHub (Réglages) pour retrouver le même dressing partout.', 'error');
+      else if (data.offline) notify('Hors ligne : affichage du cache local. Nouvel essai au retour du réseau.', 'error');
+      else {
+        const left = adapter.pendingCount();
+        notify(left ? `Synchronisé, sauf ${left} élément(s) en attente.` : `Synchronisé · ${data.dressing?.vetements?.length ?? 0} pièce(s).`);
+      }
+    } catch (e) {
+      if (!silent) notify(`Synchronisation impossible : ${e.message}`, 'error');
+    } finally {
+      syncRun.current = false;
+      setSyncing(false);
+    }
+  }, [adapter, adopt, refreshImages, notify]);
+
+  // Retour au premier plan (autre appareil utilisé entre-temps) : synchronisation discrète, au plus toutes les 30 s
+  useEffect(() => {
+    if (adapter.kind === 'local') return undefined;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastSync.current > 30000) sync({ silent: true });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [adapter, sync]);
+
   const value = useMemo(() => ({
     ...state,
     garments: state.dressing.vetements,
@@ -368,10 +431,10 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     entries: state.journal.entrees,
     profil: state.profil.profil,
     garmentsById: Object.fromEntries(state.dressing.vetements.map((g) => [g.id, g])),
-    pending, toasts, settings, adapter, analysis, imgVersion,
-    reload, flush, notify, getImageUrl, updateSettings, dispatch, analyzePending,
+    pending, toasts, settings, adapter, analysis, imgVersion, syncing,
+    reload, flush, sync, notify, getImageUrl, updateSettings, dispatch, analyzePending,
     ...actions,
-  }), [state, pending, toasts, settings, adapter, analysis, imgVersion, reload, flush, notify, getImageUrl, updateSettings, dispatch, analyzePending, actions]);
+  }), [state, pending, toasts, settings, adapter, analysis, imgVersion, syncing, reload, flush, sync, notify, getImageUrl, updateSettings, dispatch, analyzePending, actions]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

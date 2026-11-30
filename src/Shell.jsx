@@ -3,6 +3,7 @@
 // Routage par hash (#/essayage) : bouton retour du téléphone fonctionnel, compatible GitHub Pages.
 // Anciennes adresses conservées : #/studio et #/styliste ouvrent l'onglet Essayage sur le bon panneau.
 // #/ajouter?lot=… : import groupé envoyé par le favori de l'historique d'achats UNIQLO.
+// #/connexion?c=… : lien « Connecter un autre appareil » (QR code affiché dans les Réglages).
 
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useDressing } from './data/DressingStore.jsx';
@@ -20,6 +21,7 @@ const LOADERS = {
   essayage: () => import('./views/TryOnView.jsx').then((m) => ({ default: m.TryOnView })),
   profil: () => import('./views/ProfileView.jsx').then((m) => ({ default: m.ProfileView })),
   reglages: () => import('./views/SettingsView.jsx').then((m) => ({ default: m.SettingsView })),
+  connexion: () => import('./views/ConnectView.jsx').then((m) => ({ default: m.ConnectView })),
 };
 const L = Object.fromEntries(Object.entries(LOADERS).map(([k, load]) => [k, lazy(load)]));
 
@@ -32,6 +34,7 @@ const VIEWS = {
   ajouter: { label: 'Ajouter', Comp: L.ajouter, icon: IconPlus, parent: 'dressing' },
   stats: { label: 'Statistiques', Comp: L.stats, icon: IconChart },
   reglages: { label: 'Réglages', Comp: L.reglages, icon: IconSettings },
+  connexion: { label: 'Connexion', Comp: L.connexion, icon: IconSettings, parent: 'reglages' },
 };
 const TABS = ['dressing', 'profil', 'essayage', 'calendrier'];
 const HEADER_ICONS = ['stats', 'reglages'];
@@ -52,11 +55,12 @@ const routeFromHash = (fallback) => {
   if (ALIASES[v]) return { view: ALIASES[v].view, params: { panneau: ALIASES[v].panneau } };
   // Import groupé : #/ajouter?lot=… (liste envoyée par le favori de l'historique d'achats)
   const lot = v === 'ajouter' ? new URLSearchParams(query).get('lot') : null;
+  if (v === 'connexion') return { view: 'connexion', params: { c: new URLSearchParams(query).get('c') } };
   return { view: VIEWS[v] ? v : fallback, params: lot ? { lot } : null };
 };
 
 export function Shell({ initialView = 'dressing', hashRouting = true }) {
-  const { status, error, toasts, pending, offline, reload, flush, adapter, analysis } = useDressing();
+  const { status, error, toasts, pending, offline, reload, sync, syncing, adapter, analysis } = useDressing();
   const [view, setView] = useState(() => (hashRouting ? routeFromHash(initialView).view : initialView));
   const [params, setParams] = useState(() => (hashRouting ? routeFromHash(initialView).params : null));
 
@@ -117,8 +121,8 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
                 <Spinner className="h-3 w-3" /> Analyse IA {analysis.done}/{analysis.total}
               </span>
             )}
-            <SyncBadge pending={pending} offline={offline} label={adapter.label}
-              onClick={async () => { if (pending) await flush(); await reload(); }} />
+            <SyncBadge pending={pending} offline={offline} label={adapter.label} local={adapter.kind === 'local'} syncing={syncing}
+              onClick={() => sync()} />
             {HEADER_ICONS.map((v) => {
               const Icon = VIEWS[v].icon;
               return (
@@ -143,8 +147,14 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
             </div>
           </div>
         )}
-        {status === 'error' && view === 'reglages' && (
-          <Suspense fallback={null}><div className="mt-10"><L.reglages navigate={navigate} params={params} /></div></Suspense>
+        {status === 'error' && (view === 'reglages' || view === 'connexion') && (
+          <Suspense fallback={null}><div className="mt-10">{view === 'connexion' ? <L.connexion navigate={navigate} params={params} /> : <L.reglages navigate={navigate} params={params} />}</div></Suspense>
+        )}
+        {status === 'ready' && adapter.kind === 'local' && view !== 'reglages' && view !== 'connexion' && !fit && (
+          <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-dr-lg border border-line bg-surface-2 px-4 py-3 text-[13px]">
+            <span className="min-w-0 flex-1 text-muted"><b className="font-semibold text-ink">Démo locale :</b> ce dressing n’existe que sur cet appareil. Connecte le dépôt GitHub pour retrouver les mêmes pièces sur ordinateur et téléphone.</span>
+            <Button size="sm" variant="secondary" onClick={() => navigate('reglages')}>Connecter</Button>
+          </div>
         )}
         {status === 'ready' && (
           <Suspense fallback={<div className="flex justify-center py-24"><Spinner className="h-5 w-5" /></div>}>
@@ -153,9 +163,9 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
         )}
       </main>
 
-      {/* Barre d'onglets mobile flottante : 4 onglets */}
+      {/* Barre d'onglets mobile flottante : 4 onglets, fond opaque (lisible au-dessus des photos) */}
       <nav className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)] lg:hidden">
-        <div className="dr-glass mx-auto grid h-[var(--dr-nav-height)] max-w-md grid-cols-4 rounded-dr-xl border border-[rgba(14,14,16,0.06)] shadow-[var(--dr-shadow-3)]">
+        <div className="mx-auto grid h-[var(--dr-nav-height)] max-w-md grid-cols-4 rounded-dr-xl border border-line bg-surface shadow-[var(--dr-shadow-3)]">
           {TABS.map((v) => {
             const Icon = VIEWS[v].icon;
             return (
@@ -174,12 +184,16 @@ export function Shell({ initialView = 'dressing', hashRouting = true }) {
   );
 }
 
-function SyncBadge({ pending, offline, label, onClick }) {
-  const title = offline ? `Hors ligne · ${pending} en attente` : pending ? `${pending} modification(s) en attente` : `Synchronisé · ${label}`;
+function SyncBadge({ pending, offline, label, local, syncing, onClick }) {
+  const title = syncing ? 'Synchronisation…'
+    : local ? 'Démo locale : données de cet appareil uniquement'
+      : offline ? `Hors ligne · ${pending} en attente`
+        : pending ? `${pending} modification(s) en attente · toucher pour synchroniser` : `Synchroniser · ${label}`;
   return (
-    <IconButton label={title} onClick={onClick} className="relative">
-      {offline ? <IconCloudOff size={18} /> : <IconSync size={18} />}
+    <IconButton label={title} onClick={onClick} disabled={syncing} className={cx('relative', syncing && 'disabled:opacity-100')}>
+      {offline ? <IconCloudOff size={18} /> : <IconSync size={18} className={syncing ? 'animate-spin' : undefined} />}
       {pending > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[10px] text-surface">{pending}</span>}
+      {local && !pending && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-warn" aria-hidden="true" />}
     </IconButton>
   );
 }

@@ -19,6 +19,8 @@ import { PhotoPicker } from '../components/PhotoPicker.jsx';
 import { colorCodeOf, productCode } from '../services/shops/uniqloHistory.js';
 import { encodeMask, encodeSource } from '../services/backgroundRemoval.js';
 import { RetouchEditor } from '../components/RetouchEditorLazy.jsx';
+import { EnhanceLauncher } from '../components/EnhanceLauncher.jsx';
+import { EnhanceReview } from '../components/EnhanceReview.jsx';
 import { Button, Chip, Empty, Field, SectionTitle, Select, Sheet, Spinner, Swatch, cx } from '../components/ui.jsx';
 import { IconArchive, IconCamera, IconCopy, IconFilter, IconPlus, IconSearch, IconSparkle, IconBrush, IconImage, IconTrash, IconWash, IconZoomFit } from '../components/Icons.jsx';
 import { CareSection, LaundrySheet } from '../components/Laundry.jsx';
@@ -37,14 +39,16 @@ const SORTS = [
 const EMPTY_FILTERS = { couleur: '', saison: '', sous_ton: '', coupe: '', formalite: '', statut: 'actifs', lavage: '', type_col: '', ourlet: '', fermeture: '' };
 const HAUT_DU_CORPS = (g) => g.categorie === 'Hauts' || g.categorie === 'Vestes & Manteaux';
 
-export function WardrobeView({ navigate }) {
+export function WardrobeView({ navigate, params }) {
   const { garments, settings, analysis, analyzePending } = useDressing();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [sort, setSort] = useState('recent');
   const [showFilters, setShowFilters] = useState(false);
-  const [openId, setOpenId] = useState(null);
+  // Ouverture directe d'une fiche (après « Enregistrer et embellir » dans l'ajout)
+  const [openId, setOpenId] = useState(() => params?.ouvrir || null);
+  const [autoEnhance, setAutoEnhance] = useState(() => (params?.embellir ? params.ouvrir : null)); // une seule fois
   const [laundry, setLaundry] = useState(false);
   const dirtyCount = useMemo(() => garments.filter((g) => !g.archive && estAuSale(g)).length, [garments]);
 
@@ -195,7 +199,7 @@ export function WardrobeView({ navigate }) {
         </div>
       )}
 
-      {openId && <GarmentDetail key={openId} id={openId} onClose={() => setOpenId(null)} onOpen={setOpenId} />}
+      {openId && <GarmentDetail key={openId} id={openId} autoEnhance={autoEnhance === openId} onClose={() => { setOpenId(null); setAutoEnhance(null); }} onOpen={setOpenId} />}
       {laundry && <LaundrySheet onClose={() => setLaundry(false)} />}
     </div>
   );
@@ -215,7 +219,7 @@ function ColorimetryChip({ garment, saison }) {
   );
 }
 
-function GarmentDetail({ id, onClose, onOpen }) {
+function GarmentDetail({ id, onClose, onOpen, autoEnhance = false }) {
   const { garmentsById, updateGarment, deleteGarment, settings, getImageUrl, setJournalEntry, entries, notify, retouchGarment, setBackImage, replaceGarmentPhoto, profil } = useDressing();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const backInput = useRef(null);
@@ -226,6 +230,8 @@ function GarmentDetail({ id, onClose, onOpen }) {
   const [duplicate, setDuplicate] = useState(false);
   const [centering, setCentering] = useState(false);
   const [shopPhoto, setShopPhoto] = useState(false);
+  // Embellir avec Gemini : null | { step: 'lancer' } | { step: 'revue', image }
+  const [enhance, setEnhance] = useState(() => (autoEnhance ? { step: 'lancer' } : null));
   if (!garment) return null;
   // Pièce UNIQLO : photos de la boutique disponibles (lien d'achat, ou celui de la pièce dupliquée)
   const shopLink = garment.lien_achat || garmentsById[garment.duplique_de]?.lien_achat || '';
@@ -302,6 +308,13 @@ function GarmentDetail({ id, onClose, onOpen }) {
     );
   }
 
+  if (enhance?.step === 'lancer') {
+    return <EnhanceLauncher garment={garment} onClose={() => setEnhance(null)} onImported={(image) => setEnhance({ step: 'revue', image })} />;
+  }
+  if (enhance?.step === 'revue') {
+    return <EnhanceReview garment={garment} image={enhance.image} onClose={() => setEnhance(null)} onDone={() => setEnhance(null)} />;
+  }
+
   if (shopPhoto) {
     return (
       <PhotoPicker title={`Photo de « ${garment.nom || garment.id} »`} subtitle="Choisis la photo du vêtement seul, sur fond uni."
@@ -370,6 +383,7 @@ function GarmentDetail({ id, onClose, onOpen }) {
           </dl>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" disabled={wornToday} onClick={wearToday}>{wornToday ? 'Portée aujourd’hui' : 'Portée aujourd’hui'}</Button>
+            <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setEnhance({ step: 'lancer' })}><IconSparkle size={15} /> Embellir avec Gemini</Button>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setDuplicate(true)}><IconCopy size={15} /> Dupliquer dans un autre coloris</Button>
             <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setCentering(true)}><IconZoomFit size={15} /> Recentrer</Button>
             {shopCode && <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setShopPhoto(true)}><IconImage size={15} /> Changer la photo</Button>}

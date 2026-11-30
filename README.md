@@ -44,6 +44,7 @@ dressing-app/
    │  ├─ weather.js                     # Open-Meteo + géocodage
    │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition carrée centrée)
    │  ├─ deviceLink.js                  # « Connecter un autre appareil » : configuration transmise par QR code / lien
+   │  ├─ enhance.js                     # « Embellir avec Gemini » : prompt boutique, contrôle couleur (CIEDE2000), retour par partage
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
    ├─ engine/
@@ -58,9 +59,11 @@ dressing-app/
    │      personDetect.js (personne sur une photo produit : zone de peau étroite en haut de l'image)
    ├─ components/                       # UI, canevas flat-lay, PixelMannequin, AvatarControls, RetouchEditor (chargé à la demande),
                                         # CenterEditor (recentrage), BatchImport (import groupé), PhotoPicker (choix de la photo boutique),
-                                        # DuplicateColorSheet, DeviceLinkSheet (QR de connexion), sélecteurs, météo
+                                        # DuplicateColorSheet, DeviceLinkSheet (QR de connexion), EnhanceLauncher / EnhanceReview
+                                        # (retouche par l'app Gemini), sélecteurs, météo
    └─ views/                            # Dressing (paquet principal) ; Ajouter, Styliste, Studio, Calendrier, Statistiques,
-                                        # Essayage, Profil, Réglages, Connexion (#/connexion) chargés à la demande puis préchargés
+                                        # Essayage, Profil, Réglages, Connexion (#/connexion), Retouche Gemini (#/embellir)
+                                        # chargés à la demande puis préchargés
 ```
 
 Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview` · `npm run atelier` (régénère les patrons pixel art).
@@ -74,6 +77,12 @@ Pour relier un téléphone : Réglages › Stockage › « Connecter un autre ap
 le QR code. Chaque appareil relit le dépôt à l'ouverture, au retour au premier plan (au plus toutes les 30 s) et sur le
 bouton de synchronisation de l'en-tête ; une image modifiée ailleurs (empreinte différente) est retéléchargée.
 Un appareil resté en « Démo locale » affiche un bandeau : ses données ne sont que sur lui.
+
+Embellir avec Gemini (0 €, sans API) : la fiche envoie la photo brute et un prompt « boutique en ligne » à l'app Gemini
+du téléphone (menu de partage ; prompt aussi copié). L'image retouchée revient par Partager › Garde-robe (share_target
+POST → `public/sw.js` → `#/embellir`) ou par import. Garde-robe la détoure, compare sa couleur à celle de la fiche
+(ΔE CIEDE2000 : < 3 fidèle, 3–6 visible, ≥ 6 important) et laisse choisir : retouche, retouche recolorée à la couleur
+d'origine (`cutoutRecolor.js`) ou photo actuelle. La photo brute est conservée (`photo_brute_path`).
 
 Mannequin pixel art : le corps (Face/Dos) et la chevelure par défaut sont décalqués du mannequin de référence
 (`python3 scripts/atelier/decal.py mannequin.jpg` → `scripts/atelier/decals.js`) ; le crâne sous les cheveux et tous

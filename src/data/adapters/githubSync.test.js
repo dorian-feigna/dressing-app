@@ -90,3 +90,11 @@ describe('githubSync', () => {
     expect(text).toContain('Écharpe côtelée');
   });
 });
+
+describe('gitBlobSha', () => {
+  it('donne la même empreinte que « git hash-object »', async () => {
+    const { gitBlobSha } = await import('./githubSync.js');
+    // printf 'hello' | git hash-object --stdin
+    expect(await gitBlobSha(new Blob(['hello']))).toBe('b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0');
+  });
+});

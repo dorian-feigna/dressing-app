@@ -4,6 +4,7 @@
 // Anciennes adresses conservées : #/studio et #/styliste ouvrent l'onglet Essayage sur le bon panneau.
 // #/ajouter?lot=… : import groupé envoyé par le favori de l'historique d'achats UNIQLO.
 // #/connexion?c=… : lien « Connecter un autre appareil » (QR code affiché dans les Réglages).
+// #/embellir : image retouchée par l'app Gemini, reçue par le menu de partage Android (voir public/sw.js).
 
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useDressing } from './data/DressingStore.jsx';
@@ -22,6 +23,7 @@ const LOADERS = {
   profil: () => import('./views/ProfileView.jsx').then((m) => ({ default: m.ProfileView })),
   reglages: () => import('./views/SettingsView.jsx').then((m) => ({ default: m.SettingsView })),
   connexion: () => import('./views/ConnectView.jsx').then((m) => ({ default: m.ConnectView })),
+  embellir: () => import('./views/EnhanceView.jsx').then((m) => ({ default: m.EnhanceView })),
 };
 const L = Object.fromEntries(Object.entries(LOADERS).map(([k, load]) => [k, lazy(load)]));
 
@@ -35,6 +37,7 @@ const VIEWS = {
   stats: { label: 'Statistiques', Comp: L.stats, icon: IconChart },
   reglages: { label: 'Réglages', Comp: L.reglages, icon: IconSettings },
   connexion: { label: 'Connexion', Comp: L.connexion, icon: IconSettings, parent: 'reglages' },
+  embellir: { label: 'Retouche Gemini', Comp: L.embellir, icon: IconHanger, parent: 'dressing' },
 };
 const TABS = ['dressing', 'profil', 'essayage', 'calendrier'];
 const HEADER_ICONS = ['stats', 'reglages'];

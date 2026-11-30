@@ -144,7 +144,9 @@ export function AddGarmentView({ navigate, params }) {
     notify(item.a_analyser ? `${item.nom || id} ajoutée : l'analyse IA sera relancée automatiquement.` : `${item.nom || id} ajoutée au dressing.`);
     setResult(null); setDraft(null); setDeferToClaude(false); setAi({ running: false, message: '', failed: false });
     setBack((prev) => { if (prev?.url) URL.revokeObjectURL(prev.url); return null; });
-    if (again) setStep('source'); else navigate('dressing');
+    if (again === 'embellir') navigate('dressing', { ouvrir: id, embellir: true });
+    else if (again) setStep('source');
+    else navigate('dressing');
   }
 
   if (retouching && result) {
@@ -268,6 +270,9 @@ export function AddGarmentView({ navigate, params }) {
               previewImageUrl={async (p) => (p === draft.image_path ? result.url : null)} />
             <div className="mt-8 flex flex-wrap justify-end gap-2">
               <Button variant="secondary" onClick={() => save(true)}>Enregistrer et continuer</Button>
+              {result?.source && settings.images.keepOriginals && (
+                <Button variant="secondary" onClick={() => save('embellir')}>Enregistrer et embellir avec Gemini</Button>
+              )}
               <Button onClick={() => save(false)}>Enregistrer</Button>
             </div>
           </div>

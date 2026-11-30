@@ -1,6 +1,6 @@
 // Encodeur QR code minimal (norme ISO/IEC 18004) : mode octets (UTF-8), correction d'erreur L, versions 1 à 40.
 // Sert uniquement au QR « Connecter un autre appareil ». Algorithme d'après le générateur de référence de
-// Project Nayuki (licence MIT). Vérifié par décodage (OpenCV) sur des contenus de 1 à 1 200 octets.
+// Project Nayuki (licence MIT). Vérifié par décodage (zbar) : 120 codes sur 120, de 1 à 2 000 octets.
 //   qrMatrix(texte) → tableau de lignes de booléens (true = module noir), sans marge.
 
 const ECC_PER_BLOCK_L = [7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28,

@@ -3,6 +3,12 @@
 
 import { weatherLabel } from '../services/weather.js';
 
+/** Teintes douces par type de temps (option colored) : repérage au premier coup d'œil, sans couleurs criardes. */
+export const WEATHER_TONES = {
+  soleil: '#D99A16', eclaircies: '#C9962E', nuages: '#7D838C', brouillard: '#959BA4',
+  pluie: '#3566D6', neige: '#5E9BD1', orage: '#6A5FB0',
+};
+
 const base = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' };
 const SUN = <><circle cx="12" cy="12" r="3.6" /><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M6 18l1.4-1.4M16.6 7.4 18 6" /></>;
 const CLOUD = <path d="M7.5 18h9a3.5 3.5 0 0 0 .4-7 5 5 0 0 0-9.6 1.3A2.9 2.9 0 0 0 7.5 18z" />;
@@ -18,7 +24,7 @@ export function kindOf(code) {
   return 'pluie';
 }
 
-export function WeatherGlyph({ code, size = 16, className }) {
+export function WeatherGlyph({ code, size = 16, className, colored = false }) {
   const k = kindOf(code);
   if (!k) return null;
   let paths;
@@ -32,7 +38,8 @@ export function WeatherGlyph({ code, size = 16, className }) {
     default: paths = <><path d="M7.5 14h9a3.2 3.2 0 0 0 .4-6.4 4.6 4.6 0 0 0-8.8 1.2A2.6 2.6 0 0 0 7.5 14z" /><path d="M9 17l-1 2.5M12.5 17l-1 2.5M16 17l-1 2.5" /></>;
   }
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} {...base} className={className} role="img" aria-label={weatherLabel(code)}>
+    <svg viewBox="0 0 24 24" width={size} height={size} {...base} strokeWidth={colored ? 1.8 : 1.5} className={className}
+      style={colored ? { color: WEATHER_TONES[k] } : undefined} role="img" aria-label={weatherLabel(code)}>
       <title>{weatherLabel(code)}</title>
       {paths}
     </svg>

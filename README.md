@@ -29,7 +29,7 @@ dressing-app/
    │  ├─ operations.js                  # mutations pures sérialisables (fusion, rejeu hors ligne)
    │  ├─ DressingStore.jsx              # état React + actions métier
    │  ├─ idb.js                         # IndexedDB (images)
-   │  └─ adapters/ githubSync.js · localAdapter.js · createAdapter.js
+   │  └─ adapters/ githubSync.js (images revalidées par empreinte Git) · localAdapter.js · createAdapter.js
    ├─ services/
    │  ├─ colorimetry.js                 # 12 saisons, palettes, CIEDE2000 (local, sans IA)
    │  ├─ laundry.js                     # panier à linge : seuils de lavage, exceptions (règle R8)
@@ -43,6 +43,7 @@ dressing-app/
    │  ├─ prompts.js                     # tous les prompts
    │  ├─ weather.js                     # Open-Meteo + géocodage
    │  ├─ backgroundRemoval.js           # détourage local en étapes (source → masque → finition carrée centrée)
+   │  ├─ deviceLink.js                  # « Connecter un autre appareil » : configuration transmise par QR code / lien
    │  ├─ stats.js · settings.js
    │  └─ logic.test.js
    ├─ engine/
@@ -53,13 +54,13 @@ dressing-app/
    │  ├─ sprites/                       # patrons indexés RLE générés par l'atelier (non versionnés, régénérés avant dev/test/build)
    │  ├─ legacy/                        # ancien moteur 128 × 192 (silhouette femme, provisoire)
    │  └─ fabric.js                      # famille de tissu (texture de maille)
-   ├─ lib/ color.js · format.js · image.js (trimAndCenterCutout) · cutoutRecolor.js (nouveau coloris, OKLab) · recolor.js
+   ├─ lib/ qr.js (encodeur QR code minimal, vérifié par décodage) · color.js · format.js · image.js (trimAndCenterCutout) · cutoutRecolor.js (nouveau coloris, OKLab) · recolor.js
    │      personDetect.js (personne sur une photo produit : zone de peau étroite en haut de l'image)
    ├─ components/                       # UI, canevas flat-lay, PixelMannequin, AvatarControls, RetouchEditor (chargé à la demande),
                                         # CenterEditor (recentrage), BatchImport (import groupé), PhotoPicker (choix de la photo boutique),
-                                        # DuplicateColorSheet, sélecteurs, météo
+                                        # DuplicateColorSheet, DeviceLinkSheet (QR de connexion), sélecteurs, météo
    └─ views/                            # Dressing (paquet principal) ; Ajouter, Styliste, Studio, Calendrier, Statistiques,
-                                        # Essayage, Profil, Réglages chargés à la demande puis préchargés en arrière-plan
+                                        # Essayage, Profil, Réglages, Connexion (#/connexion) chargés à la demande puis préchargés
 ```
 
 Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview` · `npm run atelier` (régénère les patrons pixel art).
@@ -67,6 +68,12 @@ Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `
 Navigation : 4 onglets — Dressing (filtres, scan, ajout, attributs structurels), Profil (morphologie puis colorimétrie
 et visage, aperçu en direct), Essayage (mannequin + Styliste IA + Studio + photoréaliste), Calendrier (Mois / Semaine /
 3 jours, écran fixe sans défilement, météo Open-Meteo). Statistiques et Réglages : icônes de l'en-tête.
+
+Plusieurs appareils : le dépôt GitHub privé est la seule source de données ; le token reste propre à chaque appareil.
+Pour relier un téléphone : Réglages › Stockage › « Connecter un autre appareil » sur l'appareil configuré, puis scanner
+le QR code. Chaque appareil relit le dépôt à l'ouverture, au retour au premier plan (au plus toutes les 30 s) et sur le
+bouton de synchronisation de l'en-tête ; une image modifiée ailleurs (empreinte différente) est retéléchargée.
+Un appareil resté en « Démo locale » affiche un bandeau : ses données ne sont que sur lui.
 
 Mannequin pixel art : le corps (Face/Dos) et la chevelure par défaut sont décalqués du mannequin de référence
 (`python3 scripts/atelier/decal.py mannequin.jpg` → `scripts/atelier/decals.js`) ; le crâne sous les cheveux et tous

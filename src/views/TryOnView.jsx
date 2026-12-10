@@ -1,5 +1,5 @@
 // Essayage : onglet unique qui regroupe l'essayage sur le mannequin, le Styliste IA et le Studio (planches).
-// L'avatar et la morphologie se règlent uniquement dans l'onglet Profil.
+// Les couleurs du mannequin et la colorimétrie se règlent uniquement dans l'onglet Profil.
 //  • Mannequin (illimité, local, instantané) : figurine pixel art Face et Dos (engine/), habillée par la
 //    bibliothèque de patrons d'après les fiches (catégorie, forme, coupe, col, fermeture, couleur, motif) ;
 //    vues Face, Dos ou Face + Dos ; ajustement d'ampleur et de longueur par pièce.
@@ -20,7 +20,7 @@ import { BoardCanvas, autoLayout, exportBoard } from '../components/BoardCanvas.
 import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { RuleBadges } from '../components/Outfit.jsx';
-import { Slider } from '../components/MorphoControls.jsx';
+import { Slider } from '../components/Slider.jsx';
 import { PixelMannequin } from '../components/PixelMannequin.jsx';
 import { StylistView } from './StylistView.jsx';
 import { StudioView } from './StudioView.jsx';
@@ -36,7 +36,6 @@ const PANNEAUX = [
 
 export function TryOnView({ params, navigate }) {
   const { garmentsById, profil, getImageUrl, notify } = useDressing();
-  const morpho = profil.morphologie;
   const [mode, setMode] = useState(() => (PANNEAUX.some((p) => p.value === params?.panneau) ? params.panneau : 'mannequin'));
   const [ids, setIds] = useState(params?.vetements || []);
   const [studioParams, setStudioParams] = useState(params?.outfitId ? { outfitId: params.outfitId } : null);
@@ -112,7 +111,7 @@ export function TryOnView({ params, navigate }) {
             )}
 
             <div className="dr-card flex items-center justify-between gap-3 p-4 text-[12px] text-muted">
-              <span>Avatar, morphologie et colorimétrie se règlent dans l&apos;onglet Profil.</span>
+              <span>Couleurs du mannequin et colorimétrie se règlent dans l&apos;onglet Profil.</span>
               <Button size="sm" variant="secondary" onClick={() => navigate?.('profil')}><IconUser size={14} /> Profil</Button>
             </div>
             {!pieces.length && (
@@ -123,7 +122,7 @@ export function TryOnView({ params, navigate }) {
           </div>
         </div>
       )}
-      {mode === 'pro' && <ProMode pieces={pieces} morpho={morpho} notify={notify} garmentsById={garmentsById} getImageUrl={getImageUrl} />}
+      {mode === 'pro' && <ProMode pieces={pieces} notify={notify} garmentsById={garmentsById} getImageUrl={getImageUrl} />}
 
       {picker && <GarmentPicker open initial={ids} onClose={() => setPicker(false)} onConfirm={setIds} title="Pièces à essayer" />}
     </div>
@@ -132,7 +131,7 @@ export function TryOnView({ params, navigate }) {
 
 const REF_KEY = 'dressing:photo-reference';
 
-function ProMode({ pieces, morpho, notify, garmentsById, getImageUrl }) {
+function ProMode({ pieces, notify, garmentsById, getImageUrl }) {
   const [ref, setRef] = useState(null); // { blob, url }
   const [prompt, setPrompt] = useState('');
   const fileRef = useRef(null);
@@ -140,7 +139,7 @@ function ProMode({ pieces, morpho, notify, garmentsById, getImageUrl }) {
   useEffect(() => {
     idbGet(REF_KEY).then((b) => b && setRef({ blob: b, url: URL.createObjectURL(b) }));
   }, []);
-  useEffect(() => { setPrompt(pieces.length ? tryOnPrompt(pieces, morpho) : ''); }, [pieces, morpho]);
+  useEffect(() => { setPrompt(pieces.length ? tryOnPrompt(pieces) : ''); }, [pieces]);
 
   async function setReference(file) {
     await idbSet(REF_KEY, file);

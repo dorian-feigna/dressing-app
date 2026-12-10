@@ -1,9 +1,8 @@
-// Profil : tout le paramétrage de l'avatar, en 2 sections horizontales l'une sous l'autre, à côté de l'aperçu
-// en direct du mannequin (Face + Dos) :
-//   1. Morphologie — sexe, taille, carrure, tour de taille, hanches ;
-//   2. Colorimétrie & visage — analyse de la photo (12 saisons) et caractéristiques physiques (carnation,
-//      coiffure, pilosité, couleur des yeux), puis palette et accord avec le dressing.
-// L'avatar reprend les couleurs prélevées par l'analyse (peau, cheveux, yeux) tant qu'elles ne sont pas réglées.
+// Profil : colorimétrie et couleurs du mannequin, à côté de l'aperçu en direct (Face + Dos).
+// Le mannequin est unique et fixe (illustration de référence) : ni sexe ni morphologie.
+//   • Colorimétrie — analyse de la photo (12 saisons, sous-ton), palette et accord avec le dressing ;
+//   • Couleurs du mannequin — carnation, cheveux, yeux : « Référence » par défaut (pixels d'origine), décalage
+//     ciblé seulement si une autre couleur est choisie explicitement.
 // La photo du visage reste UNIQUEMENT sur cet appareil (IndexedDB) : seules les trois couleurs prélevées
 // et le résultat de l'analyse sont enregistrés dans profil.json.
 
@@ -14,7 +13,6 @@ import { downscaleBlob, blobToCanvas } from '../lib/image.js';
 import { rgbToHex } from '../lib/color.js';
 import { todayISO } from '../lib/format.js';
 import { SAISONS_COULEUR, STATUT_LABEL, analyzeColorimetry, colorMatch, nearFace } from '../services/colorimetry.js';
-import { MorphoControls } from '../components/MorphoControls.jsx';
 import { AvatarControls } from '../components/AvatarControls.jsx';
 import { PixelMannequin } from '../components/PixelMannequin.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
@@ -45,21 +43,14 @@ export function ProfileView() {
         </aside>
 
         <div className="min-w-0 space-y-6">
-          {/* Section 1 : morphologie */}
+          {/* Colorimétrie et couleurs du mannequin */}
           <section className="dr-card p-5">
-            <h2 className="mb-1 text-[15px] font-semibold">1 · Morphologie</h2>
-            <p className="mb-4 text-[12px] text-muted">Mensurations et proportions du mannequin : elles ajustent la silhouette et l&apos;aisance des vêtements.</p>
-            <MorphoControls profil={profil} onChange={updateProfil} />
-          </section>
-
-          {/* Section 2 : colorimétrie et caractéristiques du visage */}
-          <section className="dr-card p-5">
-            <h2 className="mb-1 text-[15px] font-semibold">2 · Colorimétrie & visage</h2>
-            <p className="mb-4 text-[12px] text-muted">Analyse de ta photo (12 saisons) et caractéristiques physiques du mannequin : carnation, coiffure, pilosité, yeux.</p>
+            <h2 className="mb-1 text-[15px] font-semibold">Colorimétrie & couleurs du mannequin</h2>
+            <p className="mb-4 text-[12px] text-muted">Analyse de ta photo (12 saisons, sous-ton) et couleurs du mannequin : carnation, cheveux, yeux.</p>
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
               <FaceAnalysis colorimetrie={colo} onSave={(c) => { updateProfil({ colorimetrie: c }); notify(`Colorimétrie enregistrée : ${SAISONS_COULEUR[c.saison].nom}.`); }} notify={notify} />
               <div>
-                <div className="dr-label mb-3">Caractéristiques physiques</div>
+                <div className="dr-label mb-3">Couleurs du mannequin</div>
                 <AvatarControls profil={profil} onChange={updateProfil} />
               </div>
             </div>

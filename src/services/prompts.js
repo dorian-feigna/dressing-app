@@ -64,7 +64,7 @@ export function claudeDesktopAnalyzePrompt() {
 }
 
 /** Prompt d'essayage virtuel photoréaliste (Gemini Plus / espace Hugging Face). */
-export function tryOnPrompt(items, morpho) {
+export function tryOnPrompt(items) {
   const pieces = items.map((g, i) => `${i + 1}. ${g.nom} — ${g.categorie.toLowerCase()}, ${g.couleur_principale.toLowerCase()} (${g.code_hex}), ${g.matiere || 'matière non précisée'}, coupe ${String(g.coupe || '').toLowerCase()}`).join('\n');
   return `Image 1 : photo de référence de la personne. Image 2 : planche des vêtements détourés sur fond blanc.
 
@@ -72,7 +72,7 @@ Habille la personne de l'image 1 avec EXACTEMENT les pièces de l'image 2 :
 ${pieces}
 
 Contraintes impératives :
-- Conserver à l'identique le visage, la coiffure, le teint, la morphologie (environ ${morpho.taille} cm), la pose et le cadrage de l'image 1.
+- Conserver à l'identique le visage, la coiffure, le teint, la morphologie, la pose et le cadrage de l'image 1.
 - Reproduire fidèlement chaque pièce : couleur exacte (codes hex indiqués), matière, texture, coupe et longueur ; aucun logo ni élément ajouté.
 - Superposition réaliste : la couche extérieure par-dessus le haut, tombé naturel du tissu, plis cohérents avec la pose.
 - Rendu photoréaliste de lookbook éditorial : lumière de studio douce et diffuse, fond uni blanc cassé (#FAF9F6), ombres légères au sol.

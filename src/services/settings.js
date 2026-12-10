@@ -38,7 +38,10 @@ function migrate(s) {
 
 export function loadSettings() {
   try {
-    return migrate(merge(DEFAULT_SETTINGS, JSON.parse(localStorage.getItem(KEY))));
+    const raw = JSON.parse(localStorage.getItem(KEY));
+    // Ancien réglage du mannequin paramétrable (sexe, morphologie) : supprimé du localStorage
+    if (raw && 'mannequin' in raw) { delete raw.mannequin; localStorage.setItem(KEY, JSON.stringify(raw)); }
+    return migrate(merge(DEFAULT_SETTINGS, raw));
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

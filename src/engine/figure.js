@@ -6,7 +6,6 @@
 //  4. Chaussures puis bas (le pantalon casse sur la         10. TÊTE reposée par-dessus les cols (visage, mâchoire,
 //     chaussure) ; une chemise rentrée passe sous le bas        nuque), pilosité, cheveux avant
 //  6. Haut de première couche (t-shirt, chemise)            11. Accessoires (bonnet, lunettes, écharpe…)
-// Puis la morphologie du profil (épaules, taille, hanches, hauteur) est appliquée à la figure composée.
 //
 // Règles anti-chevauchement (pixel par pixel) :
 //  • orientation : chaque pièce utilise le patron de la vue active (clé `${vue}|…`), jamais celui de l'autre ;
@@ -17,38 +16,33 @@
 //  • peau sous le tissu : les patrons sont raccordés au corps à la génération (atelier, cover) : aucun pixel de
 //    bord du corps ne dépasse d'un vêtement couvrant.
 //
-// Silhouette homme : moteur haute définition 160 × 240 (patrons RLE de src/engine/sprites).
-// Silhouette femme : ancien moteur 128 × 192 (src/engine/legacy) en attendant ses patrons haute définition.
+// Moteur haute définition 160 × 240 (patrons RLE de src/engine/sprites), silhouette unique et fixe.
+// N'est plus utilisé pour le mannequin affiché (sprites de l'illustration de référence, engine/mannequinLoader.js) :
+// conservé pour les patrons de vêtements, qui seront raccordés à la référence à l'étape suivante.
 
-import { applyMorpho, createImage, decodeSprite, groundShadow, paintSprite } from './pixelArtEngine.js';
+import { createImage, decodeSprite, groundShadow, paintSprite } from './pixelArtEngine.js';
 import { filesFor, loadSpriteFiles, planOf, spritesOf } from './pixelPatterns.js';
 import { Y } from './landmarks.js';
-import { renderFigure as renderLegacy, slotOf as legacySlotOf } from './legacy/figure.js';
 
 export { slotOf } from './pixelPatterns.js';
-export { legacySlotOf };
-
-const isFemme = (sexe) => sexe === 'femme';
 
 /** Charge les patrons nécessaires (à appeler avant renderFigure ; instantané s'ils sont déjà en cache). */
-export async function prepareFigure({ sexe = 'homme', pieces = [], adjustments = {} } = {}) {
-  if (isFemme(sexe)) return;
+export async function prepareFigure({ pieces = [], adjustments = {} } = {}) {
   await loadSpriteFiles(filesFor(pieces, adjustments));
 }
 
 /** Vrai si tous les patrons nécessaires sont chargés. */
-export function figureReady({ sexe = 'homme', pieces = [], adjustments = {} } = {}) {
-  return isFemme(sexe) || filesFor(pieces, adjustments).every((f) => spritesOf(f));
+export function figureReady({ pieces = [], adjustments = {} } = {}) {
+  return filesFor(pieces, adjustments).every((f) => spritesOf(f));
 }
 
 /**
  * Rendu d'une figure.
- * @param opts { view: 'face'|'dos', sexe, morpho, avatar (avatarEffectif), pieces: garment[],
- *               adjustments: { [id]: { ampleur, longueur } } (px) }
- * @returns { width, height, data: Uint8ClampedArray } — 160 × 240 (homme) ou 128 × 192 (femme)
+ * @param opts { view: 'face'|'dos', avatar { carnation, cheveux, yeux, coupe?, pilosite?, warmth? },
+ *               pieces: garment[], adjustments: { [id]: { ampleur, longueur } } (px) }
+ * @returns { width, height, data: Uint8ClampedArray } — 160 × 240
  */
-export function renderFigure({ view = 'face', sexe = 'homme', morpho = {}, avatar, pieces = [], adjustments = {} }) {
-  if (isFemme(sexe)) return renderLegacy({ view, sexe, morpho, avatar, pieces, adjustments });
+export function renderFigure({ view = 'face', avatar, pieces = [], adjustments = {} }) {
   const need = filesFor(pieces, adjustments).filter((f) => !spritesOf(f));
   if (need.length) throw new Error(`Patrons non chargés : ${need.join(', ')} (appeler prepareFigure)`);
 
@@ -114,7 +108,7 @@ export function renderFigure({ view = 'face', sexe = 'homme', morpho = {}, avata
     const sp = spriteOf(p);
     if (sp) paintSprite(img, sp, { main: p.g.code_hex || '#808080', motif: p.motif });
   }
-  return applyMorpho(img, morpho);
+  return img;
 }
 
 /** Accessoires portés sur la tête (posés après la tête et les cheveux) ; les autres suivent l'ordre des couches. */

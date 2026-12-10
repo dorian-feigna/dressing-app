@@ -1,7 +1,7 @@
 // Repères anatomiques de la figurine homme (grille haute définition 160 × 240 pixels logiques).
 //
 // Source unique partagée par l'atelier (scripts/atelier : dessin des patrons) et le moteur d'exécution
-// (src/engine : rentré de chemise, morphologie, masquages). Mesurés sur le mannequin de référence (« Mannequin
+// (src/engine : rentré de chemise, masquages). Mesurés sur le mannequin de référence (« Mannequin
 // par défaut, 183 cm, élancé & sportif ») : figure de 214 px du crâne au sol, tête ≈ 1/7,4 de la hauteur,
 // 1 px ≈ 0,85 cm. Silhouette identique à ±1 px à l'ancienne référence, sauf la ligne des trapèzes (plus tombante).
 // Repère : x = 80 au milieu du corps, y vers le bas, sol à y = 228. Côté +1 = droite de l'image.

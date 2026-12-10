@@ -1,47 +1,36 @@
 // Mannequin de base (vues Face et Dos en sous-vêtement) extrait de l'illustration de référence
-// public/assets/mannequin_reference.png — aucun dessin procédural du corps ni du visage.
+// public/assets/mannequin_reference.png, À SA RÉSOLUTION NATIVE — aucun dessin procédural, aucun
+// sous-échantillonnage : chaque pixel affiché provient de l'image source.
 //
 // Chaîne de traitement (exécutée une seule fois, résultat mis en cache) :
-//  1. Fond      : couleur médiane des quatre coins (≈ #FAF9F6, légèrement altérée par la compression).
-//  2. Découpe   : bandes horizontales de pixels « non fond » ; la première bande, basse, contient les titres
-//                 « Face » / « Dos » et est exclue ; dans la bande principale, les deux blocs de colonnes les plus
-//                 larges donnent la vue Face (gauche) et la vue Dos (droite), ombre au sol comprise.
-//  3. Grille    : l'illustration est du pixel art agrandi d'un facteur non entier (≈ 5,87 × 5,74 px). La période et
-//                 la phase de la grille native sont mesurées par analyse spectrale des gradients (somme des
-//                 variations de couleur par colonne, puis par ligne).
-//  4. Rééchant. : nearest-neighbor sur la grille native — chaque cellule prend la couleur médiane de son cœur
-//                 (60 % central), ce qui élimine le bruit et le flou JPEG des bords de cellule.
-//  5. Palette   : les couleurs quasi identiques (écart RGB ≤ 10) sont fusionnées → aplats parfaitement unis.
-//  6. Fond      : remplissage depuis les bords (flood-fill 4-connexe) avec tolérance douce : alpha 0 près du fond,
-//                 alpha progressif dans la zone de transition ; le contour sombre stoppe le remplissage, donc le
-//                 caleçon beige et l'ombre grise au sol restent intacts. Le liseré clair d'anticrénelage qui borde
-//                 le contour côté fond est ensuite retiré (removeHalo).
-//  7. Zones     : peau (barbe comprise), cheveux et iris sont repérés pour le recoloriage ciblé du profil.
+//  1. Découpe   : bandes horizontales de pixels « non fond » ; la bande des titres « Face » / « Dos » (au-dessus de
+//                 la bande principale) est exclue. L'image est coupée en deux moitiés verticales au milieu de l'espace
+//                 qui sépare les deux personnages, de la mi-hauteur entre titres et têtes jusqu'au bas de l'image.
+//  2. Fond      : détourage doux par distance chromatique (color keying) au fond albâtre #FAF9F6, limité aux pixels
+//                 reliés au bord extérieur (et aux grandes poches de fond enfermées, ex. entre les jambes) :
+//                   d = √((R−250)² + (G−249)² + (B−246)²)
+//                   d < 14       → alpha 0
+//                   14 ≤ d < 32  → alpha = 255 × (d − 14) / 18   (transition progressive)
+//                   d ≥ 32       → pixel intact (contour brun-anthracite, peau, caleçon beige, ombre au sol ≈ 40)
+//  3. Recadrage : rectangle des pixels visibles + marge, puis les deux vues sont posées sur une toile commune
+//                 (même taille, centrées, alignées sur le bas).
+//  4. Couleurs  : pixels de la référence à l'identique par défaut. Zones peau / cheveux / iris repérées pour un
+//                 décalage HSL ciblé, appliqué SEULEMENT aux couleurs choisies explicitement dans le Profil.
 //
 // Les fonctions de traitement travaillent sur des images { width, height, data: Uint8ClampedArray RGBA } :
 // testables sans navigateur. Seule loadMannequin() utilise le DOM (Image + canvas hors écran).
 
 export const REFERENCE_PATH = 'assets/mannequin_reference.png';
 // À incrémenter si l'illustration change : le service worker sert /assets/ en « cache d'abord ».
-export const REFERENCE_VERSION = 1;
+export const REFERENCE_VERSION = 2;
 
-const BG_THRESHOLD = 14;    // écart max (RGB) au fond pour qu'un pixel source soit considéré comme fond
-const MERGE_TOLERANCE = 10; // fusion des couleurs de palette
-const FILL_HARD = 9;        // flood-fill : alpha 0 jusqu'à cet écart au fond…
-const FILL_SOFT = 16;       // …puis alpha progressif jusqu'à celui-ci (au-delà, le remplissage s'arrête)
+export const KEY_COLOR = [250, 249, 246]; // #FAF9F6, fond albâtre de la référence et de l'application
+export const KEY_HARD = 14; // distance euclidienne RGB : en dessous, fond (alpha 0)
+export const KEY_SOFT = 32; // jusqu'à cette distance : transition progressive ; au-delà, pixel conservé
+const MIN_POCKET = 400;     // poche de fond enfermée (pixels d < KEY_HARD) retirée à partir de cette taille
+const MARGIN = 6;           // marge (px) autour de la silhouette après recadrage
 
-const dist = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-const px = (img, x, y) => { const i = (y * img.width + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]]; };
-
-/** Couleur de fond : médiane des quatre zones de coin (8 × 8 px). */
-export function estimateBackground(img) {
-  const s = [[], [], []];
-  const k = 8;
-  for (const [cx, cy] of [[0, 0], [img.width - k, 0], [0, img.height - k], [img.width - k, img.height - k]]) {
-    for (let y = cy; y < cy + k; y++) for (let x = cx; x < cx + k; x++) { const p = px(img, x, y); s[0].push(p[0]); s[1].push(p[1]); s[2].push(p[2]); }
-  }
-  return s.map((a) => a.sort((u, v) => u - v)[a.length >> 1]);
-}
+const distKey = (d, o) => Math.hypot(d[o] - KEY_COLOR[0], d[o + 1] - KEY_COLOR[1], d[o + 2] - KEY_COLOR[2]);
 
 /** Intervalles [début, fin] des indices vrais, en fusionnant les trous ≤ gap. */
 function runs(flags, gap = 0) {
@@ -58,224 +47,102 @@ function runs(flags, gap = 0) {
 }
 
 /**
- * Rectangles des vues Face (gauche) et Dos (droite), titres exclus.
- * @returns {{ face: {x0,y0,x1,y1}, dos: {x0,y0,x1,y1}, titles: [y0,y1] | null }}
+ * Rectangles de découpe des vues Face (moitié gauche) et Dos (moitié droite), titres exclus.
+ * @returns {{ face: {x0,y0,x1,y1}, dos: {x0,y0,x1,y1}, split: number, top: number, titles: [y0,y1] | null }}
  */
-export function findFigures(img, bg = estimateBackground(img)) {
-  const { width: W, height: H } = img;
+export function findCrops(img) {
+  const { width: W, height: H, data } = img;
   const fg = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dist(px(img, x, y), bg) > BG_THRESHOLD) fg[y * W + x] = 1;
+  for (let i = 0; i < W * H; i++) if (distKey(data, i * 4) >= KEY_HARD) fg[i] = 1;
   const rowHas = Array.from({ length: H }, (_, y) => { for (let x = 0; x < W; x++) if (fg[y * W + x]) return true; return false; });
   const bands = runs(rowHas);
   if (!bands.length) throw new Error('Illustration de référence vide');
-  // Bande principale = la plus haute ; tout ce qui est au-dessus (titres « Face » / « Dos ») est exclu.
+  // Bande principale = la plus haute ; la bande juste au-dessus contient les titres « Face » / « Dos ».
   const main = bands.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
   const titles = bands.filter((b) => b[1] < main[0]).pop() || null;
-  // L'ombre au sol, détachée des pieds de quelques lignes, est rattachée à la bande principale.
-  let [y0, y1] = main;
-  for (const b of bands) if (b[0] > y1 && b[0] - y1 <= H * 0.03) y1 = b[1];
-  const colHas = Array.from({ length: W }, (_, x) => { for (let y = y0; y <= y1; y++) if (fg[y * W + x]) return true; return false; });
+  const top = titles ? Math.round((titles[1] + main[0]) / 2) : 0;
+  let bottom = main[1];
+  for (const b of bands) if (b[0] > bottom) bottom = b[1]; // ombre au sol éventuellement détachée des pieds
+  const colHas = Array.from({ length: W }, (_, x) => { for (let y = main[0]; y <= bottom; y++) if (fg[y * W + x]) return true; return false; });
   const blocks = runs(colHas, Math.round(W * 0.02)).sort((a, b) => (b[1] - b[0]) - (a[1] - a[0])).slice(0, 2).sort((a, b) => a[0] - b[0]);
   if (blocks.length < 2) throw new Error('Vues Face et Dos introuvables dans l’illustration de référence');
-  const rect = ([x0, x1]) => {
-    // Hauteur propre à chaque vue (lignes contenant au moins un pixel dans ses colonnes)
-    let top = y1, bottom = y0;
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (fg[y * W + x]) { if (y < top) top = y; if (y > bottom) bottom = y; break; }
-    return { x0, y0: top, x1, y1: bottom };
+  const split = Math.round((blocks[0][1] + blocks[1][0]) / 2);
+  return {
+    face: { x0: 0, y0: top, x1: split - 1, y1: H - 1 },
+    dos: { x0: split, y0: top, x1: W - 1, y1: H - 1 },
+    split, top, titles,
   };
-  return { face: rect(blocks[0]), dos: rect(blocks[1]), titles };
 }
 
-/** Amplitude et phase de la composante de période p d'un profil de gradients. */
-function component(g, p) {
-  let re = 0, im = 0;
-  const w = (2 * Math.PI) / p;
-  for (let n = 0; n < g.length; n++) { re += g[n] * Math.cos(w * n); im -= g[n] * Math.sin(w * n); }
-  return { mag: Math.hypot(re, im), period: p, phase: ((Math.atan2(im, re) / w) % p + p) % p };
-}
-
-/**
- * Période et phase dominantes d'un profil de gradients (recherche spectrale fine). Si une sous-harmonique
- * (p/2, p/3) reste forte, c'est elle la vraie grille : une zone d'aplats larges peut favoriser un multiple.
- */
-function dominantPeriod(g, min = 4, max = 12, step = 0.005) {
-  let best = component(g, min);
-  for (let p = min + step; p <= max; p += step) { const c = component(g, p); if (c.mag > best.mag) best = c; }
-  for (const k of [3, 2]) {
-    const base = best.period / k;
-    if (base < min) continue;
-    let sub = component(g, base);
-    for (let p = base * 0.98; p <= base * 1.02; p += step) { const c = component(g, p); if (c.mag > sub.mag) sub = c; }
-    if (sub.mag >= best.mag * 0.6) return sub;
-  }
-  return best;
-}
-
-/**
- * Grille native du pixel art dans un rectangle : période (px source par pixel natif) et origine d'une
- * frontière de cellule, en x et en y.
- */
-export function estimateGrid(img, r) {
-  const lum = (x, y) => { const p = px(img, x, y); return p[0] * 0.299 + p[1] * 0.587 + p[2] * 0.114; };
-  const gx = new Float64Array(r.x1 - r.x0);
-  const gy = new Float64Array(r.y1 - r.y0);
-  for (let y = r.y0; y < r.y1; y++) {
-    for (let x = r.x0; x < r.x1; x++) {
-      const l = lum(x, y);
-      gx[x - r.x0] += Math.abs(lum(x + 1, y) - l);
-      gy[y - r.y0] += Math.abs(lum(x, y + 1) - l);
-    }
-  }
-  const X = dominantPeriod(gx), Yp = dominantPeriod(gy);
-  // La phase repère un maximum de gradient, c.-à-d. une frontière entre deux cellules (entre n et n+1).
-  return { px: X.period, py: Yp.period, ox: r.x0 + X.phase + 0.5, oy: r.y0 + Yp.phase + 0.5 };
-}
-
-const median = (a) => { a.sort((u, v) => u - v); return a[a.length >> 1]; };
-
-/**
- * Rééchantillonnage nearest-neighbor sur la grille native : une valeur par cellule (médiane du cœur de cellule).
- * Les cellules qui débordent du rectangle sont complétées par la couleur de fond.
- */
-export function resampleToGrid(img, r, grid, bg) {
-  const { px: P, py: Q } = grid;
-  const startX = grid.ox - Math.ceil((grid.ox - r.x0) / P + 1) * P;
-  const startY = grid.oy - Math.ceil((grid.oy - r.y0) / Q + 1) * Q;
-  const w = Math.ceil((r.x1 + 1 - startX) / P) + 1;
-  const h = Math.ceil((r.y1 + 1 - startY) / Q) + 1;
-  const data = new Uint8ClampedArray(w * h * 4);
-  const cx0 = P * 0.2, cx1 = P * 0.8, cy0 = Q * 0.2, cy1 = Q * 0.8; // cœur de cellule (60 %)
-  for (let j = 0; j < h; j++) {
-    for (let i = 0; i < w; i++) {
-      const ax = startX + i * P, ay = startY + j * Q;
-      const s = [[], [], []];
-      for (let y = Math.ceil(ay + cy0); y <= Math.floor(ay + cy1); y++) {
-        for (let x = Math.ceil(ax + cx0); x <= Math.floor(ax + cx1); x++) {
-          if (x < 0 || y < 0 || x >= img.width || y >= img.height) continue;
-          const p = px(img, x, y);
-          s[0].push(p[0]); s[1].push(p[1]); s[2].push(p[2]);
-        }
-      }
-      const o = (j * w + i) * 4;
-      const c = s[0].length ? s.map(median) : bg;
-      data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
-    }
-  }
-  return { width: w, height: h, data };
-}
-
-/**
- * Fusion des couleurs quasi identiques (bruit JPEG résiduel) : regroupement glouton par fréquence décroissante,
- * chaque groupe prend la couleur moyenne pondérée de ses membres. Retourne la palette finale.
- */
-export function mergePalette(sprite, tol = MERGE_TOLERANCE) {
-  const d = sprite.data;
-  const counts = new Map();
-  for (let i = 0; i < d.length; i += 4) { const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]; counts.set(k, (counts.get(k) || 0) + 1); }
-  const colors = [...counts].map(([k, n]) => ({ c: [k >> 16, (k >> 8) & 255, k & 255], n })).sort((a, b) => b.n - a.n);
-  const groups = [];
-  const mapTo = new Map();
-  for (const col of colors) {
-    let g = groups.find((gr) => dist(gr.seed, col.c) <= tol);
-    if (!g) { g = { seed: col.c, sum: [0, 0, 0], n: 0 }; groups.push(g); }
-    g.sum[0] += col.c[0] * col.n; g.sum[1] += col.c[1] * col.n; g.sum[2] += col.c[2] * col.n; g.n += col.n;
-    mapTo.set((col.c[0] << 16) | (col.c[1] << 8) | col.c[2], g);
-  }
-  for (const g of groups) g.color = g.sum.map((v) => Math.round(v / g.n));
-  for (let i = 0; i < d.length; i += 4) {
-    const g = mapTo.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
-    d[i] = g.color[0]; d[i + 1] = g.color[1]; d[i + 2] = g.color[2];
-  }
-  return groups.map((g) => g.color);
-}
-
-/**
- * Fond → transparent par remplissage depuis les bords (4-connexe), tolérance douce :
- * écart au fond ≤ hard : alpha 0 ; entre hard et soft : alpha progressif ; au-delà : pixel conservé, arrêt.
- * Second passage : les poches de fond enfermées par la silhouette (entre les jambes, fermées en bas par l'ombre
- * au sol ; entre le bras et le torse) sont retirées si elles dépassent minPocket pixels — les petits reflets
- * clairs du corps, plus petits et plus éloignés de la couleur du fond, sont conservés.
- */
-export function removeBackground(sprite, bg, { hard = FILL_HARD, soft = FILL_SOFT, minPocket = 6 } = {}) {
-  const { width: W, height: H, data } = sprite;
-  const e = (i) => dist([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]], bg);
-  const seen = new Uint8Array(W * H);
-  const flood = (seeds, limit, apply) => {
-    const stack = [...seeds];
-    const region = [];
-    seeds.forEach((i) => { seen[i] = 1; });
-    while (stack.length) {
-      const i = stack.pop();
-      const d = e(i);
-      if (d > limit) continue;
-      region.push(i);
-      if (apply) data[i * 4 + 3] = d <= hard ? 0 : Math.round(255 * (d - hard) / (soft - hard));
-      const x = i % W, y = (i - x) / W;
-      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        const j = ny * W + nx;
-        if (!seen[j]) { seen[j] = 1; stack.push(j); }
-      }
-    }
-    return region;
-  };
-  const border = [];
-  for (let x = 0; x < W; x++) border.push(x, (H - 1) * W + x);
-  for (let y = 1; y < H - 1; y++) border.push(y * W, y * W + W - 1);
-  flood([...new Set(border)], soft, true);
-  for (let i = 0; i < W * H; i++) {
-    if (seen[i] || e(i) > hard) continue;
-    const region = flood([i], hard, false);
-    if (region.length >= minPocket) for (const k of region) data[k * 4 + 3] = 0;
-  }
-}
-
-/**
- * Liseré d'anticrénelage : dans la référence, le contour sombre est bordé côté fond par une rangée de pixels
- * clairs et grisâtres (mélange fond + contour). Trop éloignés du fond pour le flood-fill, ils dessinent un halo
- * blanchâtre une fois le fond retiré. Un pixel est retiré s'il touche le vide (4-voisins), reste assez proche du
- * fond (écart ≤ maxDist), est peu saturé (max − min ≤ maxChroma) et jouxte (4-voisins) un pixel nettement plus
- * sombre (le contour). L'ombre au sol, uniforme, n'a pas de voisin plus sombre à son bord extérieur : conservée.
- */
-export function removeHalo(sprite, bg, { maxDist = 115, maxChroma = 36, darker = 40, passes = 2 } = {}) {
-  const { width: W, height: H, data } = sprite;
-  const lum = (i) => data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
-  for (let pass = 0; pass < passes; pass++) {
-    const drop = [];
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = y * W + x, o = i * 4;
-        if (data[o + 3] === 0) continue;
-        const c = [data[o], data[o + 1], data[o + 2]];
-        if (dist(c, bg) > maxDist || Math.max(...c) - Math.min(...c) > maxChroma) continue;
-        let touchesVoid = false, nextToOutline = false;
-        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-          if (nx < 0 || ny < 0 || nx >= W || ny >= H) { touchesVoid = true; continue; }
-          const j = ny * W + nx;
-          if (data[j * 4 + 3] === 0) touchesVoid = true;
-          else if (lum(i) - lum(j) > darker) nextToOutline = true;
-        }
-        if (touchesVoid && nextToOutline) drop.push(o);
-      }
-    }
-    if (!drop.length) break;
-    for (const o of drop) data[o + 3] = 0;
-  }
-}
-
-/** Recadrage serré sur les pixels visibles + marge d'un pixel natif. */
-export function trimSprite(sprite, margin = 1) {
-  const { width: W, height: H, data } = sprite;
-  let x0 = W, y0 = H, x1 = -1, y1 = -1;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (data[(y * W + x) * 4 + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  x0 = Math.max(0, x0 - margin); y0 = Math.max(0, y0 - margin); x1 = Math.min(W - 1, x1 + margin); y1 = Math.min(H - 1, y1 + margin);
-  const w = x1 - x0 + 1, h = y1 - y0 + 1;
+/** Copie d'un rectangle (bornes incluses). */
+export function crop(img, r) {
+  const w = r.x1 - r.x0 + 1, h = r.y1 - r.y0 + 1;
   const out = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) out.set(data.subarray(((y + y0) * W + x0) * 4, ((y + y0) * W + x1 + 1) * 4), y * w * 4);
+  for (let y = 0; y < h; y++) out.set(img.data.subarray(((r.y0 + y) * img.width + r.x0) * 4, ((r.y0 + y) * img.width + r.x1 + 1) * 4), y * w * 4);
   return { width: w, height: h, data: out };
 }
 
-/** Place deux sprites sur une toile commune (même taille, centrés en x, alignés sur le bas) pour l'affichage côte à côte. */
+/**
+ * Détourage doux (color keying) sur #FAF9F6. Seuls les pixels reliés (4-connexité) au bord extérieur par des
+ * pixels de distance < KEY_SOFT sont traités, ainsi que les poches enfermées assez grandes pour être du fond
+ * (≥ MIN_POCKET pixels de distance < KEY_HARD) : les reflets clairs à l'intérieur du corps (blanc des yeux…) restent.
+ * Le contour sombre (distance ≫ 32) arrête la propagation : il n'est jamais rogné.
+ */
+export function keyBackground(sprite, { hard = KEY_HARD, soft = KEY_SOFT, minPocket = MIN_POCKET } = {}) {
+  const { width: W, height: H, data } = sprite;
+  const n = W * H;
+  const d = new Float32Array(n);
+  for (let i = 0; i < n; i++) d[i] = distKey(data, i * 4);
+  const seen = new Uint8Array(n);
+  const stack = new Int32Array(n);
+  const region = (seed) => {
+    const out = [];
+    let sp = 0;
+    stack[sp++] = seed; seen[seed] = 1;
+    while (sp) {
+      const i = stack[--sp];
+      out.push(i);
+      const x = i % W;
+      if (x > 0 && !seen[i - 1] && d[i - 1] < soft) { seen[i - 1] = 1; stack[sp++] = i - 1; }
+      if (x < W - 1 && !seen[i + 1] && d[i + 1] < soft) { seen[i + 1] = 1; stack[sp++] = i + 1; }
+      if (i >= W && !seen[i - W] && d[i - W] < soft) { seen[i - W] = 1; stack[sp++] = i - W; }
+      if (i < n - W && !seen[i + W] && d[i + W] < soft) { seen[i + W] = 1; stack[sp++] = i + W; }
+    }
+    return out;
+  };
+  const key = (idx) => {
+    for (const i of idx) data[i * 4 + 3] = d[i] < hard ? 0 : Math.round((255 * (d[i] - hard)) / (soft - hard));
+  };
+  const onBorder = (i) => { const x = i % W; return x === 0 || x === W - 1 || i < W || i >= n - W; };
+  for (let i = 0; i < n; i++) {
+    if (seen[i] || d[i] >= soft) continue;
+    const r = region(i);
+    if (r.some(onBorder) || r.filter((k) => d[k] < hard).length >= minPocket) key(r);
+  }
+  return sprite;
+}
+
+/** Rectangle des pixels visibles (alpha > 0). */
+function opaqueBox(s) {
+  let x0 = s.width, y0 = s.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < s.height; y++) for (let x = 0; x < s.width; x++) {
+    if (s.data[(y * s.width + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** Recadrage serré sur les pixels visibles + marge (pixels transparents). */
+export function trimSprite(sprite, margin = MARGIN) {
+  const b = opaqueBox(sprite);
+  const w = b.x1 - b.x0 + 1 + 2 * margin, h = b.y1 - b.y0 + 1 + 2 * margin;
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = b.y0; y <= b.y1; y++) {
+    out.set(sprite.data.subarray((y * sprite.width + b.x0) * 4, (y * sprite.width + b.x1 + 1) * 4), ((y - b.y0 + margin) * w + margin) * 4);
+  }
+  return { width: w, height: h, data: out, box: b };
+}
+
+/** Place deux sprites sur une toile commune (même taille, centrés en x, alignés sur le bas). */
 export function alignSprites(a, b) {
   const W = Math.max(a.width, b.width), H = Math.max(a.height, b.height);
   const place = (s) => {
@@ -308,16 +175,15 @@ export function hslToRgb(h, s, l) {
 }
 
 const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const toHex = (rgb) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
 
 /**
- * Zones de recoloriage (une étiquette par pixel natif) : 1 peau · 2 cheveux · 3 iris.
- * Plages mesurées sur la palette de la référence :
- *  • peau    : teinte 8–24°, saturation ≥ 0,24, luminosité 0,2–0,9 (aplats, ombres et modelé chauds) ;
- *  • cheveux : tête uniquement, teinte 28–48°, saturation ≥ 0,3, luminosité < 0,6 (blond olive) ;
+ * Zones de recoloriage (une étiquette par pixel) : 1 peau · 2 cheveux · 3 iris.
+ *  • peau    : teinte 8–24°, saturation ≥ 0,24, luminosité 0,2–0,9 (aplats, ombres, modelé ; barbe comprise,
+ *              dessinée en bruns chauds dans la référence) ;
+ *  • cheveux : tête uniquement, teinte 28–52°, saturation ≥ 0,25, luminosité < 0,62 (blond foncé olive) ;
  *  • iris    : tête uniquement, teinte 180–250°, saturation ≥ 0,12.
- * La barbe de 3 jours de la référence est dessinée en bruns de peau : elle suit la carnation.
- * Exclus d'office : caleçon (beige désaturé, teinte ≥ 25° ou saturation < 0,24), contours sombres, ombre au sol,
- * blanc des yeux et reflets (luminosité > 0,9).
+ * Exclus : caleçon beige désaturé, contours sombres, ombre au sol, blanc des yeux, pixels semi-transparents.
  */
 export function classifyZones(sprite) {
   const { width: W, height: H, data } = sprite;
@@ -332,24 +198,24 @@ export function classifyZones(sprite) {
       const [h, s, l] = rgbToHsl(data[o], data[o + 1], data[o + 2]);
       const inHead = y < headEnd;
       if (inHead && h >= 180 && h <= 250 && s >= 0.12) zones[i] = 3;
-      else if (inHead && h >= 28 && h <= 48 && s >= 0.3 && l < 0.6) zones[i] = 2;
+      else if (inHead && h >= 28 && h <= 52 && s >= 0.25 && l < 0.62) zones[i] = 2;
       else if (h >= 8 && h <= 24 && s >= 0.24 && l > 0.2 && l < 0.9) zones[i] = 1;
     }
   }
   return zones;
 }
 
-/** Couleur moyenne (HSL) d'une zone, pondérée par le nombre de pixels : référence du décalage. */
+/** Couleur moyenne d'une zone : [h, s, l] (référence du décalage) et hex (affichage dans le Profil). */
 function zoneMean(sprite, zones, z) {
   let r = 0, g = 0, b = 0, n = 0;
   for (let i = 0; i < zones.length; i++) if (zones[i] === z) { r += sprite.data[i * 4]; g += sprite.data[i * 4 + 1]; b += sprite.data[i * 4 + 2]; n++; }
-  return n ? rgbToHsl(r / n, g / n, b / n) : null;
+  return n ? { hsl: rgbToHsl(r / n, g / n, b / n), hex: toHex([r / n, g / n, b / n]) } : null;
 }
 
 /**
  * Recoloriage HSL doux et ciblé : chaque pixel d'une zone garde son écart à la moyenne de la zone (relief,
- * ombres, contours), seule la moyenne est déplacée vers la couleur cible. Transformation déterministe par
- * couleur : la palette ne grossit pas, aucun tramage.
+ * ombres, contours) ; seule la moyenne est déplacée vers la couleur cible. Transformation déterministe par
+ * couleur source : aucun bruit ni tramage.
  * @param targets { 1?: '#RRGGBB', 2?: '#RRGGBB', 3?: '#RRGGBB' } — zones absentes : pixels inchangés
  */
 export function recolorZones(sprite, zones, refs, targets) {
@@ -358,7 +224,7 @@ export function recolorZones(sprite, zones, refs, targets) {
   for (const z of [1, 2, 3]) {
     if (!targets[z] || !refs[z]) continue;
     const [th, ts, tl] = rgbToHsl(...hexToRgb(targets[z]));
-    const [rh, rs, rl] = refs[z];
+    const [rh, rs, rl] = refs[z].hsl;
     shifts[z] = { dh: th - rh, ks: rs ? ts / rs : 1, dl: tl - rl };
   }
   if (!Object.keys(shifts).length) return { ...sprite, data: out };
@@ -367,7 +233,7 @@ export function recolorZones(sprite, zones, refs, targets) {
     const sh = shifts[zones[i]];
     if (!sh) continue;
     const o = i * 4;
-    const key = (zones[i] << 24) | (out[o] << 16) | (out[o + 1] << 8) | out[o + 2];
+    const key = zones[i] * 16777216 + (out[o] << 16) + (out[o + 1] << 8) + out[o + 2];
     let c = cache.get(key);
     if (!c) {
       const [h, s, l] = rgbToHsl(out[o], out[o + 1], out[o + 2]);
@@ -383,41 +249,41 @@ export function recolorZones(sprite, zones, refs, targets) {
 
 // ------------------------------------------------------------------ chaîne complète
 
-/** Image source RGBA → { face, dos } : sprites natifs nets, fond transparent, zones de recoloriage. */
+/** Image source RGBA → { face, dos, refs, meta } : vues natives détourées, zones de recoloriage. */
 export function extractMannequin(img) {
-  const bg = estimateBackground(img);
-  const rects = findFigures(img, bg);
-  const build = (r) => {
-    const grid = estimateGrid(img, r);
-    const sprite = resampleToGrid(img, r, grid, bg);
-    mergePalette(sprite);
-    removeBackground(sprite, bg);
-    removeHalo(sprite, bg);
-    return { sprite: trimSprite(sprite), grid };
+  const crops = findCrops(img);
+  const build = (r) => trimSprite(keyBackground(crop(img, r)));
+  const f = build(crops.face), d = build(crops.dos);
+  const [face, dos] = alignSprites(f, d);
+  const zFace = classifyZones(face), zDos = classifyZones(dos);
+  const refs = { 1: zoneMean(face, zFace, 1), 2: zoneMean(face, zFace, 2), 3: zoneMean(face, zFace, 3) };
+  return {
+    face: { ...face, zones: zFace },
+    dos: { ...dos, zones: zDos },
+    refs, // couleurs moyennes de la référence (vue Face) : carnation, cheveux, yeux
+    meta: {
+      crops,
+      // Silhouettes dans l'image source (coordonnées absolues)
+      silhouettes: {
+        face: { x0: crops.face.x0 + f.box.x0, y0: crops.face.y0 + f.box.y0, x1: crops.face.x0 + f.box.x1, y1: crops.face.y0 + f.box.y1 },
+        dos: { x0: crops.dos.x0 + d.box.x0, y0: crops.dos.y0 + d.box.y0, x1: crops.dos.x0 + d.box.x1, y1: crops.dos.y0 + d.box.y1 },
+      },
+    },
   };
-  const f = build(rects.face), d = build(rects.dos);
-  const [face, dos] = alignSprites(f.sprite, d.sprite);
-  const pack = (sprite) => {
-    const zones = classifyZones(sprite);
-    return { ...sprite, zones, refs: { 1: zoneMean(sprite, zones, 1), 2: zoneMean(sprite, zones, 2), 3: zoneMean(sprite, zones, 3) } };
-  };
-  return { face: pack(face), dos: pack(dos), meta: { background: bg, rects, grid: { face: f.grid, dos: d.grid } } };
 }
 
 /**
- * Sprite d'une vue, recoloré seulement pour les couleurs choisies manuellement dans le Profil
- * (avatar.source.* === 'avatar') ; sinon pixels de la référence à l'identique.
- * Les références de couleur sont celles de la vue Face (les deux vues reçoivent le même décalage).
+ * Vue du mannequin : pixels de la référence à l'identique, sauf pour les couleurs choisies explicitement dans le
+ * Profil (avatar.carnation / cheveux / yeux non nuls). Les deux vues reçoivent le même décalage (références Face).
  */
 export function mannequinView(m, view, avatar) {
   const v = m[view];
-  const src = avatar?.source || {};
   const targets = {};
-  if (src.carnation === 'avatar') targets[1] = avatar.carnation;
-  if (src.cheveux === 'avatar') targets[2] = avatar.cheveux;
-  if (src.yeux === 'avatar' && view === 'face') targets[3] = avatar.yeux;
+  if (avatar?.carnation) targets[1] = avatar.carnation;
+  if (avatar?.cheveux) targets[2] = avatar.cheveux;
+  if (avatar?.yeux && view === 'face') targets[3] = avatar.yeux;
   if (!Object.keys(targets).length) return v;
-  return recolorZones(v, v.zones, m.face.refs, targets);
+  return recolorZones(v, v.zones, m.refs, targets);
 }
 
 let cache = null;
@@ -433,7 +299,6 @@ export function loadMannequin(url = `${import.meta.env?.BASE_URL || '/'}${REFERE
           const c = document.createElement('canvas');
           c.width = im.naturalWidth; c.height = im.naturalHeight;
           const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.imageSmoothingEnabled = false;
           ctx.drawImage(im, 0, 0);
           const { data } = ctx.getImageData(0, 0, c.width, c.height);
           resolve(extractMannequin({ width: c.width, height: c.height, data }));

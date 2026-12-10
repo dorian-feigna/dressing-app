@@ -1,129 +1,90 @@
-// Mannequin de base : découpe, grille native, fond transparent et recoloriage ciblé, vérifiés sur une
-// illustration synthétique (pixel art agrandi d'un facteur non entier, fond albâtre, titres en haut).
+// Mannequin de base : découpe Face / Dos à la résolution native, détourage doux sur #FAF9F6 et fidélité des
+// couleurs, vérifiés sur une illustration synthétique (fond albâtre, titres en haut, contour sombre, ombre au sol).
 import { describe, expect, it } from 'vitest';
-import { extractMannequin, findFigures, mannequinView, recolorZones, removeBackground, removeHalo } from './mannequinLoader.js';
+import { extractMannequin, findCrops, keyBackground, mannequinView } from './mannequinLoader.js';
 
 const BG = [250, 249, 246];
-const SKIN = [236, 190, 165], OUTLINE = [99, 74, 63], BOXER = [219, 205, 194], HAIR = [134, 106, 55], SHADOW = [225, 224, 220];
+const SKIN = [236, 190, 165], OUTLINE = [99, 74, 63], BOXER = [219, 205, 194], HAIR = [125, 98, 50], SHADOW = [226, 223, 218];
 
-/** Figure native 20 × 60 : contour, peau, caleçon beige, cheveux ; ombre au sol séparée. */
-function nativeFigure() {
-  const w = 20, h = 60, px = [];
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let c = BG;
-      if (y >= 2 && y < 55 && x >= 4 && x < 16) {
-        const edge = x === 4 || x === 15 || y === 2 || y === 54;
-        c = edge ? OUTLINE : y < 6 ? HAIR : y >= 25 && y < 32 ? BOXER : SKIN;
-      }
-      if (y >= 56 && y < 58 && x >= 2 && x < 18) c = SHADOW;
-      px.push(c);
-    }
-  }
-  return { w, h, px };
-}
-
-/** Planche source : titres en haut, deux figures agrandies ×5,8, bruit léger façon JPEG. */
+/** Planche 300 × 420 : titres, deux figures 70 × 300 (contour 3 px, cheveux, peau, caleçon), ombre au sol. */
 function sheet() {
-  const f = nativeFigure();
-  const S = 5.8, W = 300, H = 420;
-  const data = new Uint8ClampedArray(W * H * 4);
-  let seed = 7;
-  const noise = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed / 2147483648 - 0.5) * 4; };
+  const W = 300, H = 420, data = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       let c = BG;
       if (y >= 10 && y < 22 && ((x >= 40 && x < 90) || (x >= 190 && x < 230))) c = [30, 30, 30]; // « Face », « Dos »
-      for (const ox of [20, 170]) {
-        const nx = Math.floor((x - ox) / S), ny = Math.floor((y - 40) / S);
-        if (nx >= 0 && ny >= 0 && nx < f.w && ny < f.h) c = f.px[ny * f.w + nx];
+      for (const ox of [40, 190]) {
+        const fx = x - ox, fy = y - 50;
+        if (fx >= 0 && fx < 70 && fy >= 0 && fy < 300) {
+          const edge = fx < 3 || fx >= 67 || fy < 3 || fy >= 297;
+          c = edge ? OUTLINE : fy < 30 ? HAIR : fy >= 120 && fy < 160 ? BOXER : SKIN;
+        }
+        if (y >= 352 && y < 362 && x >= ox - 10 && x < ox + 80) c = SHADOW;
       }
-      const o = (y * W + x) * 4;
-      data[o] = c[0] + noise(); data[o + 1] = c[1] + noise(); data[o + 2] = c[2] + noise(); data[o + 3] = 255;
+      data.set([...c, 255], (y * W + x) * 4);
     }
   }
   return { width: W, height: H, data };
 }
 
 describe('mannequinLoader', () => {
-  const img = sheet();
-
-  it('découpe les vues Face et Dos sous les titres', () => {
-    const r = findFigures(img);
-    expect(r.titles).not.toBeNull();
-    expect(r.face.y0).toBeGreaterThan(r.titles[1]);
-    expect(r.face.x1).toBeLessThan(r.dos.x0);
+  it('coupe les deux moitiés sous les titres, entre les deux personnages', () => {
+    const c = findCrops(sheet());
+    expect(c.titles).toEqual([10, 21]);
+    expect(c.top).toBeGreaterThan(21);
+    expect(c.top).toBeLessThan(50);
+    expect(c.split).toBeGreaterThan(110 + 10); // après la face (et son ombre)
+    expect(c.split).toBeLessThan(190 - 10);    // avant le dos
   });
 
-  it('retrouve la grille native, rend le fond transparent et garde caleçon et ombre', () => {
-    const m = extractMannequin(img);
-    expect(m.meta.grid.face.px).toBeCloseTo(5.8, 1);
-    const { width: W, height: H, data } = m.face;
-    expect(W).toBeGreaterThanOrEqual(16); expect(W).toBeLessThanOrEqual(20); // ombre (16 px natifs) + marge
-    expect(H).toBeGreaterThanOrEqual(56); expect(H).toBeLessThanOrEqual(60);
-    expect(data[3]).toBe(0); // coin : fond retiré
-    const colors = new Set();
-    let boxer = 0, shadow = 0;
-    for (let i = 0; i < W * H; i++) {
-      const o = i * 4;
-      if (data[o + 3] !== 255) continue;
-      colors.add(`${data[o]},${data[o + 1]},${data[o + 2]}`);
-      const near = (c) => Math.max(...c.map((v, k) => Math.abs(v - data[o + k]))) <= 4;
-      if (near(BOXER)) boxer++;
-      if (near(SHADOW)) shadow++;
-    }
-    expect(boxer).toBeGreaterThan(50);
-    expect(shadow).toBeGreaterThan(10);
-    expect(colors.size).toBeLessThanOrEqual(6); // aplats nets : aucun bruit résiduel
+  it('conserve la résolution native (aucun sous-échantillonnage)', () => {
+    const m = extractMannequin(sheet());
+    // Ombre 90 px de large + marge 2 × 6 ; figure 300 px + ombre jusqu'à y 361 + marge
+    expect(m.face.width).toBe(90 + 12);
+    expect(m.face.height).toBe(361 - 50 + 1 + 12);
+    expect(m.dos.width).toBe(m.face.width);
   });
 
-  it('ne recolore que les couleurs choisies manuellement', () => {
-    const m = extractMannequin(img);
-    const auto = mannequinView(m, 'face', { carnation: '#4A2F23', source: { carnation: 'colorimetrie' } });
-    expect(auto).toBe(m.face);
-    const manual = mannequinView(m, 'face', { carnation: '#4A2F23', source: { carnation: 'avatar' } });
-    let changedSkin = 0, changedOther = 0;
+  it('détourage : fond transparent, contour, caleçon et ombre au sol intacts', () => {
+    const { face } = extractMannequin(sheet());
+    const a = (x, y) => face.data[(y * face.width + x) * 4 + 3];
+    expect(a(0, 0)).toBe(0);              // fond
+    expect(a(16, 6)).toBe(255);           // contour (haut gauche de la figure, après marge 6 + décalage ombre 10)
+    expect(a(40, 6 + 140)).toBe(255);     // caleçon
+    expect(a(3 + 6, 6 + 305)).toBe(255);  // ombre au sol (bord gauche)
+  });
+
+  it('transition alpha progressive entre les distances 14 et 32', () => {
+    const W = 5, data = new Uint8ClampedArray(W * 4);
+    // d ≈ 0, ≈ 23 (milieu), ≈ 40 (hors bande), puis contour, puis fond
+    [BG, [237, 236, 233], [227, 226, 223], OUTLINE, BG].forEach((c, i) => data.set([...c, 255], i * 4));
+    keyBackground({ width: W, height: 1, data });
+    expect(data[3]).toBe(0);
+    expect(data[7]).toBeGreaterThan(100); expect(data[7]).toBeLessThan(160);
+    expect(data[11]).toBe(255);
+    expect(data[15]).toBe(255);
+  });
+
+  it('un reflet clair enfermé dans le corps est conservé', () => {
+    const W = 9, H = 9, data = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H; i++) data.set([...OUTLINE, 255], i * 4);
+    data.set([...BG, 255], (4 * W + 4) * 4); // reflet de 1 px au centre
+    keyBackground({ width: W, height: H, data });
+    expect(data[(4 * W + 4) * 4 + 3]).toBe(255);
+  });
+
+  it('couleurs d’origine à l’identique par défaut ; seule la zone choisie est décalée', () => {
+    const m = extractMannequin(sheet());
+    expect(mannequinView(m, 'face', { carnation: null, cheveux: null, yeux: null })).toBe(m.face);
+    const out = mannequinView(m, 'face', { carnation: '#6A4431', cheveux: null, yeux: null });
+    let skin = 0, other = 0;
     for (let i = 0; i < m.face.zones.length; i++) {
       const o = i * 4;
-      const diff = [0, 1, 2].some((k) => manual.data[o + k] !== m.face.data[o + k]);
-      if (diff && m.face.zones[i] === 1) changedSkin++;
-      if (diff && m.face.zones[i] !== 1) changedOther++;
+      const diff = [0, 1, 2].some((k) => out.data[o + k] !== m.face.data[o + k]);
+      if (diff && m.face.zones[i] === 1) skin++;
+      if (diff && m.face.zones[i] !== 1) other++;
     }
-    expect(changedSkin).toBeGreaterThan(100);
-    expect(changedOther).toBe(0);
-  });
-
-  it('recoloriage sans tramage : une couleur source donne toujours la même couleur', () => {
-    const s = { width: 4, height: 1, data: new Uint8ClampedArray([236, 190, 165, 255, 236, 190, 165, 255, 236, 190, 165, 255, 200, 150, 120, 255]) };
-    const out = recolorZones(s, new Uint8Array([1, 1, 1, 1]), { 1: [21, 0.6, 0.75] }, { 1: '#9C6A47' });
-    expect([...out.data.slice(0, 3)]).toEqual([...out.data.slice(4, 7)]);
-    expect([...out.data.slice(0, 3)]).toEqual([...out.data.slice(8, 11)]);
-  });
-
-  it('flood-fill : une poche de fond enfermée est retirée, un reflet isolé est conservé', () => {
-    const W = 7, H = 5, d = new Uint8ClampedArray(W * H * 4);
-    for (let i = 0; i < W * H; i++) { const o = i * 4; d.set([...OUTLINE, 255], o); }
-    for (const [x, y] of [[1, 1], [2, 1], [3, 1], [1, 2], [2, 2], [3, 2], [1, 3]]) d.set([...BG, 255], (y * W + x) * 4); // poche de 7 px
-    d.set([...BG, 255], (2 * W + 5) * 4); // reflet de 1 px
-    removeBackground({ width: W, height: H, data: d }, BG);
-    expect(d[(1 * W + 1) * 4 + 3]).toBe(0);
-    expect(d[(2 * W + 5) * 4 + 3]).toBe(255);
-  });
-});
-
-describe('removeHalo', () => {
-  it('retire le liseré clair qui borde le contour côté fond, garde l’ombre au sol et la peau', () => {
-    // Ligne 1 : vide · liseré gris clair · contour · peau. Ligne 2 : vide · ombre · ombre · ombre.
-    const HALO = [201, 187, 177];
-    const rows = [[null, HALO, OUTLINE, SKIN], [null, SHADOW, SHADOW, SHADOW]];
-    const W = 4, H = 2, data = new Uint8ClampedArray(W * H * 4);
-    rows.flat().forEach((c, i) => { if (c) { data.set(c, i * 4); data[i * 4 + 3] = 255; } });
-    const sprite = { width: W, height: H, data };
-    removeHalo(sprite, BG);
-    const alpha = (x, y) => data[(y * W + x) * 4 + 3];
-    expect(alpha(1, 0)).toBe(0);   // liseré retiré
-    expect(alpha(2, 0)).toBe(255); // contour conservé
-    expect(alpha(3, 0)).toBe(255); // peau conservée
-    expect(alpha(1, 1)).toBe(255); // ombre au sol conservée (aucun voisin direct nettement plus sombre)
+    expect(skin).toBeGreaterThan(1000);
+    expect(other).toBe(0);
   });
 });

@@ -14,7 +14,7 @@
 // Les motifs (rayures, carreaux, maille…) ne s'appliquent qu'aux pixels de rôle principal d'indices 2 à 5 :
 // le contour (indice 1) n'est jamais altéré.
 
-import { W, H, CX, Y, HALF } from './landmarks.js';
+import { W, H, CX, Y } from './landmarks.js';
 
 export { W, H };
 export const OUTLINE = '#2A2927';
@@ -271,76 +271,6 @@ export function groundShadow(img, cx = CX, y = Y.ground + 1, rx = 30) {
         const i = (yy * W + x) * 4;
         for (let ch = 0; ch < 3; ch++) d[i + ch] = Math.round(d[i + ch] * (1 - a) + 42 * a);
       }
-    }
-  }
-  return img;
-}
-
-// ------------------------------------------------------------------ morphologie (après composition)
-/**
- * Adapte la figure composée à la morphologie du profil, sans redessiner :
- *  • largeurs : colonnes dupliquées (ou retirées) à ±12 px de l'axe, avec un nombre de colonnes qui varie en
- *    douceur selon la hauteur (épaules, taille, hanches) → le contour reste continu ;
- *  • hauteur : lignes dupliquées (ou retirées) dans le buste et les tibias, le sol reste fixe.
- * @param morpho { taille (cm), epaules, tour_taille, hanches } (1 = référence)
- */
-export function applyMorpho(img, morpho = {}) {
-  const m = { taille: 178, epaules: 1, tour_taille: 1, hanches: 1, ...morpho };
-  const extra = (f, half) => Math.round((f - 1) * half); // colonnes ajoutées de chaque côté
-  const ks = [
-    [Y.neckBase, 0], [Y.shoulderY + 4, extra(m.epaules, HALF.shoulder)], [Y.chestY, extra((m.epaules + m.tour_taille) / 2, HALF.chest)],
-    [Y.waistY, extra(m.tour_taille, HALF.waist)], [Y.hipY, extra(m.hanches, HALF.hip)], [Y.crotchY + 6, Math.round(extra(m.hanches, HALF.hip) * 0.6)], [Y.kneeY, 0],
-  ];
-  const kAt = (y) => {
-    if (y <= ks[0][0] || y >= ks[ks.length - 1][0]) return 0;
-    for (let i = 0; i + 1 < ks.length; i++) {
-      const [y0, k0] = ks[i], [y1, k1] = ks[i + 1];
-      if (y <= y1) return Math.round(k0 + (k1 - k0) * ((y - y0) / (y1 - y0)));
-    }
-    return 0;
-  };
-  const src = new Uint8ClampedArray(img.data);
-  const d = img.data;
-  const pivot = 12;
-  if (ks.some(([, k]) => k)) {
-    for (let y = 0; y < H; y++) {
-      const k = kAt(y);
-      if (!k) continue;
-      for (let x = 0; x < W; x++) {
-        const dx = x - CX + 0.5, ax = Math.abs(dx), sgn = dx < 0 ? -1 : 1;
-        let sx = x;
-        if (ax > pivot) {
-          if (k > 0) sx = ax - pivot <= k ? CX + Math.floor(sgn * pivot - (sgn < 0 ? 1 : 0)) : x - sgn * k;
-          else sx = x - sgn * k; // k < 0 : on va chercher plus loin → colonnes retirées
-        }
-        sx = Math.max(0, Math.min(W - 1, sx));
-        const i = (y * W + x) * 4, j = (y * W + sx) * 4;
-        d[i] = src[j]; d[i + 1] = src[j + 1]; d[i + 2] = src[j + 2];
-      }
-    }
-  }
-  // Hauteur : ±1 ligne pour ~1,25 cm, répartie buste (40 %) / tibias (60 %), bornée par la marge du crâne
-  const rows = Math.max(-18, Math.min(Y.headTop - 3, Math.round((m.taille - 178) / 1.25)));
-  if (rows) {
-    const src2 = new Uint8ClampedArray(d);
-    const zones = [[Y.chestY, Y.waistY, Math.round(rows * 0.4)], [Y.kneeY + 8, Y.ankleY - 8, rows - Math.round(rows * 0.4)]];
-    // Table des lignes sources de haut en bas, zones étirées ou resserrées
-    let src3 = [];
-    for (let y = 0; y < H; y++) src3.push(y);
-    for (const [y0, y1, n] of zones) {
-      const len = y1 - y0;
-      const seg = [];
-      for (let k = 0; k < len + n; k++) seg.push(y0 + Math.min(len - 1, Math.floor((k * len) / (len + n))));
-      const at0 = src3.indexOf(y0), at1 = src3.indexOf(y1);
-      src3 = [...src3.slice(0, at0), ...seg, ...src3.slice(at1)];
-    }
-    // src3 : lignes sources de haut en bas ; on aligne le bas (sol) sur la dernière ligne
-    const off = src3.length - H;
-    for (let y = 0; y < H; y++) {
-      const sy = src3[y + off];
-      const i = y * W * 4;
-      if (sy == null) { d.set(src2.subarray(0, W * 4), i); continue; } // au-dessus de la figure : fond (ligne 0)
-      d.set(src2.subarray(sy * W * 4, sy * W * 4 + W * 4), i);
     }
   }
   return img;

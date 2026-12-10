@@ -1,13 +1,22 @@
-// Mannequin Pixel Art 2D haute définition (vues Face et Dos, grille 160 × 240) : rendu local sur Canvas.
-// L'avatar (carnation, cheveux, pilosité, yeux) vient du profil et de la section Colorimétrie ; les vêtements
-// sont des patrons indexés RLE (engine/sprites), chargés à la demande puis recolorés selon leur code_hex.
-// Affichage net : facteur d'échelle entier, image-rendering: pixelated, aucun lissage.
+// Mannequin Pixel Art 2D (vues Face et Dos) : rendu local sur Canvas.
+// Silhouette homme : sprites extraits de l'illustration de référence public/assets/mannequin_reference.png
+// (engine/mannequinLoader.js), affichés tels quels ; seules les couleurs choisies manuellement dans le Profil
+// (carnation, cheveux, yeux) déclenchent un décalage HSL ciblé. Silhouette femme : ancien moteur procédural.
+// ÉTAPE EN COURS : vêtements masqués (AFFICHER_VETEMENTS) pour valider la fidélité du mannequin de base ;
+// les patrons (engine/sprites) ne sont pas modifiés et seront raccordés aux nouveaux sprites à l'étape suivante.
+// Affichage net : facteur d'échelle entier, image-rendering: pixelated, aucun lissage, fond albâtre.
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { figureReady, prepareFigure, renderFigure } from '../engine/figure.js';
 import { BACKGROUND } from '../engine/pixelArtEngine.js';
+import { loadMannequin, mannequinView } from '../engine/mannequinLoader.js';
 import { avatarEffectif } from '../data/avatar.js';
 import { Segmented, cx } from './ui.jsx';
+
+/** Désactivé temporairement : seul le mannequin de base est affiché (validation de la fidélité visuelle). */
+export const AFFICHER_VETEMENTS = false;
+const AUCUNE_PIECE = []; // référence stable (évite de recalculer le rendu à chaque affichage)
+const MAX_HEIGHT = 640; // hauteur d'affichage maximale (px CSS) : le sprite natif est haut et étroit (≈ 74 × 209)
 
 const VIEWS = [{ value: 'duo', label: 'Face + Dos' }, { value: 'face', label: 'Face' }, { value: 'dos', label: 'Dos' }];
 
@@ -19,10 +28,10 @@ function FigureCanvas({ img, label }) {
   useEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(([e]) => setScale(Math.max(1, Math.min(4, Math.floor(e.contentRect.width / img.width)))));
+    const ro = new ResizeObserver(([e]) => setScale(Math.max(1, Math.min(4, Math.floor(e.contentRect.width / img.width), Math.floor(MAX_HEIGHT / img.height)))));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [img.width]);
+  }, [img.width, img.height]);
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
@@ -51,20 +60,26 @@ export const PixelMannequin = forwardRef(function PixelMannequin({ pieces = [], 
   const [view, setView] = useState(forced || 'duo');
   const [loaded, setLoaded] = useState(0); // incrémenté quand de nouveaux patrons sont en cache
   const [error, setError] = useState(null);
+  const [mannequin, setMannequin] = useState(null); // sprites de référence (silhouette homme)
   const v = forced || view;
   const avatar = useMemo(() => avatarEffectif(profil), [profil]);
-  const opts = { sexe: profil?.sexe, pieces, adjustments };
-  const ready = figureReady(opts);
+  const reference = profil?.sexe !== 'femme';
+  const shown = AFFICHER_VETEMENTS ? pieces : AUCUNE_PIECE;
+  const opts = { sexe: profil?.sexe, pieces: shown, adjustments };
+  const ready = reference ? !!mannequin : figureReady(opts);
 
   useEffect(() => {
     if (ready) return undefined;
     let alive = true;
-    prepareFigure(opts).then(() => alive && setLoaded((n) => n + 1)).catch((e) => alive && setError(e.message));
+    const job = reference ? loadMannequin().then((m) => alive && setMannequin(m)) : prepareFigure(opts).then(() => alive && setLoaded((n) => n + 1));
+    job.catch((e) => alive && setError(e.message));
     return () => { alive = false; };
-  }, [ready, pieces, adjustments, profil?.sexe]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, reference, shown, adjustments, profil?.sexe]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const render = (which) => renderFigure({ view: which, sexe: profil?.sexe, morpho: profil?.morphologie, avatar, pieces, adjustments });
-  const deps = [v, avatar, pieces, adjustments, profil?.sexe, profil?.morphologie, ready, loaded];
+  const render = (which) => (reference
+    ? mannequinView(mannequin, which, avatar)
+    : renderFigure({ view: which, sexe: profil?.sexe, morpho: profil?.morphologie, avatar, pieces: shown, adjustments }));
+  const deps = [v, avatar, shown, adjustments, profil?.sexe, profil?.morphologie, ready, loaded, mannequin];
   const face = useMemo(() => (!ready || v === 'dos' ? null : render('face')), deps); // eslint-disable-line react-hooks/exhaustive-deps
   const dos = useMemo(() => (!ready || v === 'face' ? null : render('dos')), deps); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -100,8 +115,8 @@ export const PixelMannequin = forwardRef(function PixelMannequin({ pieces = [], 
         </div>
       )}
       <div className="flex flex-1 items-start justify-center gap-4 p-3">
-        {error && <p className="py-10 text-[13px] text-muted">Patrons indisponibles : {error}</p>}
-        {!error && !ready && <p className="py-10 text-[13px] text-muted">Chargement des patrons…</p>}
+        {error && <p className="py-10 text-[13px] text-muted">Mannequin indisponible : {error}</p>}
+        {!error && !ready && <p className="py-10 text-[13px] text-muted">Chargement du mannequin…</p>}
         {face && <FigureCanvas img={face} label={v === 'duo' ? 'Face' : ''} />}
         {dos && <FigureCanvas img={dos} label={v === 'duo' ? 'Dos' : ''} />}
       </div>

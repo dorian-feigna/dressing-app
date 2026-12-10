@@ -21,8 +21,8 @@ dressing-app/
    ├─ styling/styling_skill.xml         # copie embarquée du référentiel (secours hors ligne)
    ├─ data/
    │  ├─ schema.js                      # schémas, listes de valeurs, normalisation
-   │  ├─ profile.js                     # profil : sexes, bornes de morphologie, avatar, normalisation
-   │  ├─ avatar.js                      # avatar pixel art : carnation, cheveux, pilosité, yeux (relié à la colorimétrie)
+   │  ├─ profile.js                     # profil : colorimétrie + couleurs du mannequin, normalisation (mannequin unique et fixe)
+   │  ├─ avatar.js                      # couleurs du mannequin : carnation, cheveux, yeux (null = couleurs de la référence)
    │  ├─ formes.js                      # catalogue des formes de base (longueurs, cols, manches) + déduction
    │  ├─ details3d.js                   # détails de construction : longueur, col, fermeture, poignets
    │  ├─ duplicate.js                   # duplication d'une pièce dans un autre coloris (structure copiée, usage à zéro)
@@ -49,11 +49,11 @@ dressing-app/
    │  └─ logic.test.js
    ├─ engine/
    │  ├─ landmarks.js                   # repères anatomiques de la figurine homme (grille 160 × 240)
-   │  ├─ pixelArtEngine.js              # décodage RLE, rampes 4 tons (OKLab), motifs, sel-out, morphologie
+   │  ├─ pixelArtEngine.js              # décodage RLE, rampes 4 tons (OKLab), motifs, sel-out
    │  ├─ pixelPatterns.js               # fiche → patron (catalogue), couches, chargement paresseux des patrons
    │  ├─ figure.js                      # pile de calques (ombre → cheveux → corps → chaussures → bas → … → accessoires)
    │  ├─ sprites/                       # patrons indexés RLE générés par l'atelier (non versionnés, régénérés avant dev/test/build)
-   │  ├─ legacy/                        # ancien moteur 128 × 192 (silhouette femme, provisoire)
+   │  ├─ mannequinLoader.js             # mannequin de référence (assets/mannequin_reference.png) : découpe native Face/Dos, détourage doux, recoloriage ciblé
    │  └─ fabric.js                      # famille de tissu (texture de maille)
    ├─ lib/ qr.js (encodeur QR code minimal, vérifié par décodage) · color.js · format.js · image.js (trimAndCenterCutout) · cutoutRecolor.js (nouveau coloris, OKLab) · recolor.js
    │      personDetect.js (personne sur une photo produit : zone de peau étroite en haut de l'image)
@@ -68,8 +68,8 @@ dressing-app/
 
 Commandes : `npm install` · `npm run dev` · `npm test` · `npm run build` · `npm run preview` · `npm run atelier` (régénère les patrons pixel art).
 
-Navigation : 4 onglets — Dressing (filtres, scan, ajout, attributs structurels), Profil (morphologie puis colorimétrie
-et visage, aperçu en direct), Essayage (mannequin + Styliste IA + Studio + photoréaliste), Calendrier (Mois / Semaine /
+Navigation : 4 onglets — Dressing (filtres, scan, ajout, attributs structurels), Profil (colorimétrie et couleurs
+du mannequin, aperçu en direct), Essayage (mannequin + Styliste IA + Studio + photoréaliste), Calendrier (Mois / Semaine /
 3 jours, écran fixe sans défilement, météo Open-Meteo). Statistiques et Réglages : icônes de l'en-tête.
 
 Plusieurs appareils : le dépôt GitHub privé est la seule source de données ; le token reste propre à chaque appareil.

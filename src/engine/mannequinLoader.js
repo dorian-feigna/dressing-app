@@ -14,7 +14,8 @@
 //  5. Palette   : les couleurs quasi identiques (écart RGB ≤ 10) sont fusionnées → aplats parfaitement unis.
 //  6. Fond      : remplissage depuis les bords (flood-fill 4-connexe) avec tolérance douce : alpha 0 près du fond,
 //                 alpha progressif dans la zone de transition ; le contour sombre stoppe le remplissage, donc le
-//                 caleçon beige et l'ombre grise au sol restent intacts.
+//                 caleçon beige et l'ombre grise au sol restent intacts. Le liseré clair d'anticrénelage qui borde
+//                 le contour côté fond est ensuite retiré (removeHalo).
 //  7. Zones     : peau (barbe comprise), cheveux et iris sont repérés pour le recoloriage ciblé du profil.
 //
 // Les fonctions de traitement travaillent sur des images { width, height, data: Uint8ClampedArray RGBA } :
@@ -229,6 +230,39 @@ export function removeBackground(sprite, bg, { hard = FILL_HARD, soft = FILL_SOF
   }
 }
 
+/**
+ * Liseré d'anticrénelage : dans la référence, le contour sombre est bordé côté fond par une rangée de pixels
+ * clairs et grisâtres (mélange fond + contour). Trop éloignés du fond pour le flood-fill, ils dessinent un halo
+ * blanchâtre une fois le fond retiré. Un pixel est retiré s'il touche le vide (4-voisins), reste assez proche du
+ * fond (écart ≤ maxDist), est peu saturé (max − min ≤ maxChroma) et jouxte (4-voisins) un pixel nettement plus
+ * sombre (le contour). L'ombre au sol, uniforme, n'a pas de voisin plus sombre à son bord extérieur : conservée.
+ */
+export function removeHalo(sprite, bg, { maxDist = 115, maxChroma = 36, darker = 40, passes = 2 } = {}) {
+  const { width: W, height: H, data } = sprite;
+  const lum = (i) => data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+  for (let pass = 0; pass < passes; pass++) {
+    const drop = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x, o = i * 4;
+        if (data[o + 3] === 0) continue;
+        const c = [data[o], data[o + 1], data[o + 2]];
+        if (dist(c, bg) > maxDist || Math.max(...c) - Math.min(...c) > maxChroma) continue;
+        let touchesVoid = false, nextToOutline = false;
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) { touchesVoid = true; continue; }
+          const j = ny * W + nx;
+          if (data[j * 4 + 3] === 0) touchesVoid = true;
+          else if (lum(i) - lum(j) > darker) nextToOutline = true;
+        }
+        if (touchesVoid && nextToOutline) drop.push(o);
+      }
+    }
+    if (!drop.length) break;
+    for (const o of drop) data[o + 3] = 0;
+  }
+}
+
 /** Recadrage serré sur les pixels visibles + marge d'un pixel natif. */
 export function trimSprite(sprite, margin = 1) {
   const { width: W, height: H, data } = sprite;
@@ -358,6 +392,7 @@ export function extractMannequin(img) {
     const sprite = resampleToGrid(img, r, grid, bg);
     mergePalette(sprite);
     removeBackground(sprite, bg);
+    removeHalo(sprite, bg);
     return { sprite: trimSprite(sprite), grid };
   };
   const f = build(rects.face), d = build(rects.dos);

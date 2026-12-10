@@ -1,7 +1,7 @@
 // Mannequin de base : découpe, grille native, fond transparent et recoloriage ciblé, vérifiés sur une
 // illustration synthétique (pixel art agrandi d'un facteur non entier, fond albâtre, titres en haut).
 import { describe, expect, it } from 'vitest';
-import { extractMannequin, findFigures, mannequinView, recolorZones, removeBackground } from './mannequinLoader.js';
+import { extractMannequin, findFigures, mannequinView, recolorZones, removeBackground, removeHalo } from './mannequinLoader.js';
 
 const BG = [250, 249, 246];
 const SKIN = [236, 190, 165], OUTLINE = [99, 74, 63], BOXER = [219, 205, 194], HAIR = [134, 106, 55], SHADOW = [225, 224, 220];
@@ -108,5 +108,22 @@ describe('mannequinLoader', () => {
     removeBackground({ width: W, height: H, data: d }, BG);
     expect(d[(1 * W + 1) * 4 + 3]).toBe(0);
     expect(d[(2 * W + 5) * 4 + 3]).toBe(255);
+  });
+});
+
+describe('removeHalo', () => {
+  it('retire le liseré clair qui borde le contour côté fond, garde l’ombre au sol et la peau', () => {
+    // Ligne 1 : vide · liseré gris clair · contour · peau. Ligne 2 : vide · ombre · ombre · ombre.
+    const HALO = [201, 187, 177];
+    const rows = [[null, HALO, OUTLINE, SKIN], [null, SHADOW, SHADOW, SHADOW]];
+    const W = 4, H = 2, data = new Uint8ClampedArray(W * H * 4);
+    rows.flat().forEach((c, i) => { if (c) { data.set(c, i * 4); data[i * 4 + 3] = 255; } });
+    const sprite = { width: W, height: H, data };
+    removeHalo(sprite, BG);
+    const alpha = (x, y) => data[(y * W + x) * 4 + 3];
+    expect(alpha(1, 0)).toBe(0);   // liseré retiré
+    expect(alpha(2, 0)).toBe(255); // contour conservé
+    expect(alpha(3, 0)).toBe(255); // peau conservée
+    expect(alpha(1, 1)).toBe(255); // ombre au sol conservée (aucun voisin direct nettement plus sombre)
   });
 });

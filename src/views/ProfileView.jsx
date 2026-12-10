@@ -1,19 +1,23 @@
 // Profil : colorimétrie et couleurs du mannequin, à côté de l'aperçu en direct (Face + Dos).
 // Le mannequin est unique et fixe (illustration de référence) : ni sexe ni morphologie.
-//   • Colorimétrie — analyse de la photo (12 saisons, sous-ton), palette et accord avec le dressing ;
-//   • Couleurs du mannequin — carnation, cheveux, yeux : « Référence » par défaut (pixels d'origine), décalage
-//     ciblé seulement si une autre couleur est choisie explicitement.
-// La photo du visage reste UNIQUEMENT sur cet appareil (IndexedDB) : seules les trois couleurs prélevées
-// et le résultat de l'analyse sont enregistrés dans profil.json.
+//   • Section unique « Colorimétrie » : carnation, cheveux, yeux réglés à la main (le mannequin suit en direct),
+//     veines et bijoux, puis « Recalculer ma saison » (12 saisons, sous-ton) à partir de ces couleurs ;
+//   • « Définir via une photo » (accordéon fermé par défaut) : la pipette prélève peau, cheveux et yeux ; « Appliquer »
+//     met à jour les sélecteurs, le mannequin et la saison en une fois ;
+//   • palette de la saison, puis pièces portées près du visage en rangées horizontales (même ordre que Dressing).
+// La photo du visage reste UNIQUEMENT sur cet appareil (IndexedDB) : seules les couleurs et le résultat de l'analyse
+// sont enregistrés dans profil.json.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { idbDel, idbGet, idbSet } from '../data/idb.js';
+import { REFERENCE_COULEURS, normalizeAvatar } from '../data/avatar.js';
 import { downscaleBlob, blobToCanvas } from '../lib/image.js';
 import { rgbToHex } from '../lib/color.js';
 import { todayISO } from '../lib/format.js';
 import { SAISONS_COULEUR, STATUT_LABEL, analyzeColorimetry, colorMatch, nearFace } from '../services/colorimetry.js';
 import { AvatarControls } from '../components/AvatarControls.jsx';
+import { GarmentRows } from '../components/GarmentRows.jsx';
 import { PixelMannequin } from '../components/PixelMannequin.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
 import { Button, SectionTitle, Segmented, Select, Swatch, cx } from '../components/ui.jsx';
@@ -25,11 +29,38 @@ const ZONES = [
   { value: 'cheveux', label: 'Cheveux', hint: 'Mèche bien éclairée, près des racines' },
   { value: 'yeux', label: 'Yeux', hint: "Iris, à côté de la pupille (zoome si besoin)" },
 ];
-const DEFAUT = { peau: '#D9B49A', cheveux: '#4A3527', yeux: '#5C4A3A' };
+
+/** Colorimétrie calculée à partir de trois couleurs (peau, cheveux, yeux) et des deux indices de sous-ton. */
+const colorimetrieDe = (colors, veines, bijoux) => ({
+  ...colors, veines, bijoux, ...analyzeColorimetry({ ...colors, veines, bijoux }), choix_manuel: false, date: todayISO(),
+});
 
 export function ProfileView() {
   const { profil, updateProfil, notify, garments } = useDressing();
   const colo = profil.colorimetrie;
+  const avatar = normalizeAvatar(profil.avatar);
+  const [veines, setVeines] = useState(colo?.veines || 'mixtes');
+  const [bijoux, setBijoux] = useState(colo?.bijoux || 'les deux');
+
+  // Couleurs actuelles du mannequin : choix explicite, sinon couleur de la référence
+  const actuelles = {
+    peau: avatar.carnation || REFERENCE_COULEURS.carnation,
+    cheveux: avatar.cheveux || REFERENCE_COULEURS.cheveux,
+    yeux: avatar.yeux || REFERENCE_COULEURS.yeux,
+  };
+
+  function recalculer() {
+    const c = colorimetrieDe(actuelles, veines, bijoux);
+    updateProfil({ colorimetrie: c });
+    notify(`Colorimétrie enregistrée : ${SAISONS_COULEUR[c.saison].nom}.`);
+  }
+
+  /** Couleurs prélevées sur la photo → sélecteurs, mannequin et saison (une seule écriture). */
+  function appliquerPhoto(colors) {
+    const c = colorimetrieDe(colors, veines, bijoux);
+    updateProfil({ avatar: { carnation: colors.peau, cheveux: colors.cheveux, yeux: colors.yeux }, colorimetrie: c });
+    notify(`Couleurs de la photo appliquées : ${SAISONS_COULEUR[c.saison].nom}.`);
+  }
 
   return (
     <div>
@@ -43,17 +74,36 @@ export function ProfileView() {
         </aside>
 
         <div className="min-w-0 space-y-6">
-          {/* Colorimétrie et couleurs du mannequin */}
           <section className="dr-card p-5">
-            <h2 className="mb-1 text-[15px] font-semibold">Colorimétrie & couleurs du mannequin</h2>
-            <p className="mb-4 text-[12px] text-muted">Analyse de ta photo (12 saisons, sous-ton) et couleurs du mannequin : carnation, cheveux, yeux.</p>
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-              <FaceAnalysis colorimetrie={colo} onSave={(c) => { updateProfil({ colorimetrie: c }); notify(`Colorimétrie enregistrée : ${SAISONS_COULEUR[c.saison].nom}.`); }} notify={notify} />
+            <h2 className="mb-1 text-[15px] font-semibold">Colorimétrie</h2>
+            <p className="mb-5 text-[12px] text-muted">Tes couleurs : elles habillent le mannequin en direct et définissent ta saison.</p>
+            <AvatarControls profil={profil} onChange={updateProfil} />
+
+            <div className="mt-6 grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
               <div>
-                <div className="dr-label mb-3">Couleurs du mannequin</div>
-                <AvatarControls profil={profil} onChange={updateProfil} />
+                <div className="mb-1.5 text-[12px] text-muted">Veines du poignet, à la lumière du jour</div>
+                <Segmented value={veines} onChange={setVeines} options={[{ value: 'bleues', label: 'Bleu / violet' }, { value: 'vertes', label: 'Vertes' }, { value: 'mixtes', label: 'Difficile à dire' }]} />
+              </div>
+              <div>
+                <div className="mb-1.5 text-[12px] text-muted">Bijoux qui te mettent en valeur</div>
+                <Segmented value={bijoux} onChange={setBijoux} options={[{ value: 'argent', label: 'Argent' }, { value: 'or', label: 'Or' }, { value: 'les deux', label: 'Les deux' }]} />
               </div>
             </div>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Button onClick={recalculer}>{colo ? 'Recalculer ma saison' : 'Calculer ma saison'}</Button>
+              {colo && <span className="text-[12px] text-faint">Saison actuelle : {SAISONS_COULEUR[colo.saison].nom}</span>}
+            </div>
+
+            {/* Analyse par photo : repliée par défaut */}
+            <details className="group mt-6 rounded-dr-lg border border-line">
+              <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-[13px] font-medium [&::-webkit-details-marker]:hidden">
+                Définir via une photo
+                <span aria-hidden className="text-faint transition-transform group-open:rotate-180">⌄</span>
+              </summary>
+              <div className="border-t border-line p-4">
+                <FaceAnalysis initial={actuelles} onApply={appliquerPhoto} />
+              </div>
+            </details>
           </section>
           {colo && <PaletteCard colorimetrie={colo} onOverride={(id) => updateProfil({ colorimetrie: { ...colo, saison: id, choix_manuel: true } })} />}
           {colo && <WardrobeMatch garments={garments} saison={colo.saison} />}
@@ -64,15 +114,11 @@ export function ProfileView() {
 }
 
 // ------------------------------------------------------------------ photo + pipette
-function FaceAnalysis({ colorimetrie, onSave, notify }) {
+function FaceAnalysis({ initial, onApply }) {
   const [photo, setPhoto] = useState(null); // Blob
   const [zone, setZone] = useState('peau');
-  const [colors, setColors] = useState(() => ({
-    peau: colorimetrie?.peau || DEFAUT.peau, cheveux: colorimetrie?.cheveux || DEFAUT.cheveux, yeux: colorimetrie?.yeux || DEFAUT.yeux,
-  }));
+  const [colors, setColors] = useState(initial);
   const [picked, setPicked] = useState({});
-  const [veines, setVeines] = useState(colorimetrie?.veines || 'mixtes');
-  const [bijoux, setBijoux] = useState(colorimetrie?.bijoux || 'les deux');
   const [zoom, setZoom] = useState(1);
   const canvasRef = useRef(null);
   const srcRef = useRef(null); // canvas pleine résolution (échantillonnage)
@@ -145,7 +191,7 @@ function FaceAnalysis({ colorimetrie, onSave, notify }) {
     }
     if (!ch[0].length) return;
     const med = ch.map((a) => a.sort((m, n) => m - n)[a.length >> 1]);
-    const hex = rgbToHex(med);
+    const hex = rgbToHex(med).toUpperCase();
     marks.current = { ...marks.current, [zone]: { x: fx, y: fy } };
     setColors((c) => ({ ...c, [zone]: hex }));
     setPicked((p) => ({ ...p, [zone]: true }));
@@ -153,68 +199,44 @@ function FaceAnalysis({ colorimetrie, onSave, notify }) {
     if (next && !picked[next.value]) setZone(next.value);
   }
 
-  function analyze() {
-    const res = analyzeColorimetry({ ...colors, veines, bijoux });
-    onSave({ ...colors, veines, bijoux, ...res, choix_manuel: false, date: todayISO() });
-  }
-
   const zoneInfo = ZONES.find((o) => o.value === zone);
+  const nbPicked = Object.keys(picked).length;
   return (
     <div className="min-w-0">
       <div className="mb-1 flex items-center justify-between gap-3">
-        <div className="dr-label">Colorimétrie du visage</div>
-        {photo && <Button variant="ghost" size="sm" onClick={removePhoto}><IconTrash size={16} /> Supprimer la photo</Button>}
+        <p className="text-[12px] leading-relaxed text-muted">
+          Photo de face, lumière du jour indirecte, sans maquillage ni filtre. Elle reste sur cet appareil.
+        </p>
+        {photo && <Button variant="ghost" size="sm" onClick={removePhoto}><IconTrash size={16} /> Supprimer</Button>}
       </div>
-      <p className="mb-4 text-[12px] leading-relaxed text-muted">
-        Photo de face, lumière du jour indirecte, sans maquillage ni filtre. Elle reste sur cet appareil :
-        seules les trois couleurs prélevées sont synchronisées.
-      </p>
 
       <input ref={fileRef} type="file" accept="image/*" capture="user" className="hidden" onChange={onFile} />
       {!photo ? (
         <button type="button" onClick={() => fileRef.current?.click()}
-          className="dr-press mb-5 flex h-48 w-full flex-col items-center justify-center gap-2 rounded-dr-lg border border-dashed border-line-strong text-[13px] text-muted hover:text-ink">
-          <IconCamera size={26} /> Prendre ou choisir une photo du visage
+          className="dr-press mt-3 flex h-40 w-full flex-col items-center justify-center gap-2 rounded-dr-lg border border-dashed border-line-strong text-[13px] text-muted hover:text-ink">
+          <IconCamera size={24} /> Prendre ou choisir une photo du visage
         </button>
       ) : (
         <>
-          <div className="mb-3 flex flex-wrap items-center gap-3">
+          <div className="mb-3 mt-3 flex flex-wrap items-center gap-3">
             <Segmented value={zone} onChange={setZone} options={ZONES.map((z) => ({ value: z.value, label: `${picked[z.value] ? '✓ ' : ''}${z.label}` }))} />
             <Segmented value={zoom} onChange={setZoom} options={[{ value: 1, label: '1×' }, { value: 2, label: '2×' }, { value: 3, label: '3×' }]} />
             <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()}>Changer</Button>
           </div>
           <p className="mb-2 text-[12px] text-muted">Touche la photo — <span className="text-ink">{zoneInfo.label}</span> : {zoneInfo.hint}.</p>
-          <div className="mb-5 max-h-[460px] overflow-auto rounded-dr-lg border border-line bg-surface-2">
+          <div className="mb-4 max-h-[460px] overflow-auto rounded-dr-lg border border-line bg-surface-2">
             <canvas ref={canvasRef} onClick={sample} className="mx-auto block cursor-crosshair" />
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            {ZONES.map((z) => (
+              <span key={z.value} className={cx('flex items-center gap-1.5 text-[12px]', picked[z.value] ? 'text-ink' : 'text-faint')}>
+                <Swatch hex={colors[z.value]} size={14} /> {z.label}
+              </span>
+            ))}
+            <Button size="sm" disabled={!nbPicked} onClick={() => onApply(colors)}>Appliquer ces couleurs</Button>
           </div>
         </>
       )}
-
-      <div className="mb-5 grid grid-cols-3 gap-3">
-        {ZONES.map((z) => (
-          <label key={z.value} className={cx('rounded-dr-md border p-2.5 text-[12px]', zone === z.value ? 'border-ink' : 'border-line')}>
-            <span className="mb-1.5 flex items-center justify-between text-muted">{z.label}{picked[z.value] && <span className="text-ink">✓</span>}</span>
-            <span className="flex items-center gap-2">
-              <input type="color" value={colors[z.value]} onChange={(e) => setColors((c) => ({ ...c, [z.value]: e.target.value.toUpperCase() }))}
-                className="h-8 w-8 shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0" aria-label={`Couleur ${z.label}`} />
-              <span className="font-mono text-[11px]">{colors[z.value]}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-
-      <div className="mb-5 grid gap-4 sm:grid-cols-2">
-        <div>
-          <div className="mb-1.5 text-[12px] text-muted">Veines du poignet, à la lumière du jour</div>
-          <Segmented value={veines} onChange={setVeines} options={[{ value: 'bleues', label: 'Bleu / violet' }, { value: 'vertes', label: 'Vertes' }, { value: 'mixtes', label: 'Difficile à dire' }]} />
-        </div>
-        <div>
-          <div className="mb-1.5 text-[12px] text-muted">Bijoux qui te mettent en valeur</div>
-          <Segmented value={bijoux} onChange={setBijoux} options={[{ value: 'argent', label: 'Argent' }, { value: 'or', label: 'Or' }, { value: 'les deux', label: 'Les deux' }]} />
-        </div>
-      </div>
-      <Button onClick={analyze}>{colorimetrie ? 'Recalculer ma colorimétrie' : 'Analyser ma colorimétrie'}</Button>
-      {!photo && <span className="ml-3 text-[12px] text-faint">Sans photo, ajuste les trois couleurs à la main.</span>}
     </div>
   );
 }
@@ -291,36 +313,36 @@ const ORDRE = ['ideale', 'compatible', 'eloignee', 'eviter'];
 
 function WardrobeMatch({ garments, saison }) {
   const rows = useMemo(() => garments.filter((g) => !g.archive && nearFace(g))
-    .map((g) => ({ g, m: colorMatch(g.code_hex, saison) })).filter((x) => x.m), [garments, saison]);
-  const groups = ORDRE.map((st) => ({ st, items: rows.filter((x) => x.m.statut === st) }));
+    .map((g) => ({ g, m: colorMatch(g.code_hex, saison) })).filter((x) => x.m)
+    .sort((a, b) => ORDRE.indexOf(a.m.statut) - ORDRE.indexOf(b.m.statut)), [garments, saison]);
+  const match = useMemo(() => new Map(rows.map((x) => [x.g.id, x.m])), [rows]);
   return (
     <div className="dr-card p-5">
       <h2 className="mb-1 text-[15px] font-semibold">Ton dressing face à ta palette</h2>
-      <p className="mb-4 text-[12px] text-muted">Pièces portées près du visage (hauts, vestes, ensembles, écharpes). Bas et chaussures restent libres.</p>
-      <div className="mb-4 grid grid-cols-4 gap-2 text-center">
-        {groups.map(({ st, items }) => (
+      <p className="mb-4 text-[12px] text-muted">Pièces portées près du visage, des plus accordées aux plus éloignées. Bas et chaussures restent libres.</p>
+      <div className="mb-6 grid grid-cols-4 gap-2 text-center">
+        {ORDRE.map((st) => (
           <div key={st} className="rounded-dr-md border border-line p-2">
-            <div className="dr-title text-[20px] tabular-nums">{items.length}</div>
+            <div className="dr-title text-[20px] tabular-nums">{rows.filter((x) => x.m.statut === st).length}</div>
             <div className="text-[11px] text-muted">{STATUT_LABEL[st]}</div>
           </div>
         ))}
       </div>
-      <div className="space-y-4">
-        {groups.filter((x) => x.items.length).map(({ st, items }) => (
-          <div key={st}>
-            <div className="mb-2 text-[12px] font-medium">{STATUT_LABEL[st]}</div>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-              {items.map(({ g, m }) => (
-                <div key={g.id} className="min-w-0 rounded-dr-md border border-line p-1.5" title={`${g.nom} — proche de ${m.proche.nom} (ΔE ${m.ecart})`}>
-                  <div className="aspect-square overflow-hidden rounded-dr-sm bg-surface-2"><GarmentImage garment={g} flat /></div>
-                  <div className="mt-1 flex items-center gap-1 text-[10.5px]"><Swatch hex={g.code_hex} size={8} /><span className="truncate">{g.nom}</span></div>
-                  <div className="flex items-center gap-1 text-[10px] text-faint"><Swatch hex={m.proche.hex} size={7} /><span className="truncate">{m.proche.nom}</span></div>
-                </div>
-              ))}
+      <GarmentRows items={rows.map((x) => x.g)} width="w-[34vw] max-w-[150px] sm:w-[140px]" renderItem={(g) => {
+        const m = match.get(g.id);
+        return (
+          <div className="min-w-0" title={`${g.nom} — proche de ${m.proche.nom} (ΔE ${m.ecart})`}>
+            <div className={cx('dr-stage relative aspect-square overflow-hidden rounded-dr-md border border-line p-[6%]', m.statut === 'eviter' && 'opacity-60')}>
+              <GarmentImage garment={g} flat className="h-full w-full" />
+              <span className={cx('absolute left-1.5 top-1.5 rounded-full bg-surface/90 px-1.5 py-0.5 text-[10px] font-medium', m.statut === 'eviter' ? 'text-[var(--dr-color-bad)]' : m.statut === 'eloignee' ? 'text-muted' : 'text-ink')}>
+                {STATUT_LABEL[m.statut]}
+              </span>
             </div>
+            <div className="mt-1.5 flex items-center gap-1 text-[11.5px]"><Swatch hex={g.code_hex} size={8} /><span className="truncate">{g.nom}</span></div>
+            <div className="flex items-center gap-1 text-[10.5px] text-faint"><Swatch hex={m.proche.hex} size={7} /><span className="truncate">{m.proche.nom}</span></div>
           </div>
-        ))}
-      </div>
+        );
+      }} />
     </div>
   );
 }

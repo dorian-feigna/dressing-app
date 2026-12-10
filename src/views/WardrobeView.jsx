@@ -1,10 +1,11 @@
-// Catalogue : galerie filtrable multicritère, sans limite de volume, avec archivage, suppression, panier à linge,
-// analyse IA, retouche, recentrage (automatique ou manuel) et duplication dans un autre coloris.
+// Catalogue : rangées horizontales par catégorie (ordre fixe, data/rangees.js), filtrables multicritère, sans limite
+// de volume, avec archivage, suppression, panier à linge, analyse IA, retouche, recentrage (automatique ou manuel)
+// et duplication dans un autre coloris. Les rangées sans pièce correspondant aux filtres sont masquées.
 // Vignettes : découpes carrées centrées (trimAndCenterCutout), affichées en flexbox + object-fit: contain.
 
 import { useMemo, useRef, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
-import { CATEGORIES, COUPES, FORMALITES, SAISONS, SOUS_TONS, sanitizeGarment } from '../data/schema.js';
+import { COUPES, FORMALITES, SAISONS, SOUS_TONS, sanitizeGarment } from '../data/schema.js';
 import { daysBetween, formatDateShort, formatEUR, formatNumber, todayISO } from '../lib/format.js';
 import { normalize, undertoneFromHex } from '../lib/color.js';
 import { FERMETURES, OURLETS, TYPES_COL, detailsDe, ourletBas } from '../data/details3d.js';
@@ -12,6 +13,8 @@ import { analyzeGarment } from '../services/ai.js';
 import { processGarmentPhoto } from '../services/backgroundRemoval.js';
 import { isAIReady } from '../services/settings.js';
 import { GarmentImage } from '../components/GarmentImage.jsx';
+import { GarmentRows } from '../components/GarmentRows.jsx';
+import { RANGEES, rangeeDe } from '../data/rangees.js';
 import { GarmentForm } from '../components/GarmentForm.jsx';
 import { DuplicateColorSheet } from '../components/DuplicateColorSheet.jsx';
 import { CenterEditor } from '../components/CenterEditor.jsx';
@@ -66,7 +69,7 @@ export function WardrobeView({ navigate, params }) {
     const out = garments.filter((g) => {
       if (filters.statut === 'actifs' && g.archive) return false;
       if (filters.statut === 'archives' && !g.archive) return false;
-      if (cat && g.categorie !== cat) return false;
+      if (cat && rangeeDe(g) !== cat) return false;
       if (filters.couleur && g.couleur_principale !== filters.couleur) return false;
       if (filters.saison && !g.saisons?.includes(filters.saison)) return false;
       if (filters.sous_ton && g.sous_ton !== filters.sous_ton) return false;
@@ -139,7 +142,7 @@ export function WardrobeView({ navigate, params }) {
 
       <div className="dr-scroll-x -mx-1 mb-8 flex gap-1.5 px-1">
         <Chip active={!cat} onClick={() => setCat('')}>Tout</Chip>
-        {CATEGORIES.map((c) => <Chip key={c} active={cat === c} onClick={() => setCat(cat === c ? '' : c)}>{c}</Chip>)}
+        {RANGEES.map((r) => <Chip key={r.id} active={cat === r.id} onClick={() => setCat(cat === r.id ? '' : r.id)}>{r.label}</Chip>)}
       </div>
 
       {showFilters && (
@@ -182,21 +185,19 @@ export function WardrobeView({ navigate, params }) {
           {garments.length ? 'Aucun résultat pour ces filtres.' : 'Photographie ta première pièce pour commencer.'}
         </Empty>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
-          {list.map((g) => (
-            <button key={g.id} type="button" onClick={() => setOpenId(g.id)} className="group text-left">
-              <div className={cx('dr-tilt dr-stage relative aspect-[4/5] overflow-hidden rounded-dr-lg border border-line p-[4%] transition-shadow group-hover:shadow-[var(--dr-shadow-2)]', g.archive && 'opacity-50')}>
-                <GarmentImage garment={g} className="h-full w-full" />
-                {g.a_analyser && <span className="absolute left-2.5 top-2.5 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">À analyser</span>}
-                {!g.archive && estAuSale(g) && <span className="absolute right-2.5 top-2.5 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">Au sale</span>}
-              </div>
-              <div className="mt-2.5 truncate text-[14px] font-medium leading-tight">{g.nom || 'Sans nom'}</div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
-                <Swatch hex={g.code_hex} size={8} /> <span className="truncate">{[g.sous_categorie, g.couleur_principale].filter(Boolean).join(' · ')}</span>
-              </div>
-            </button>
-          ))}
-        </div>
+        <GarmentRows items={list} renderItem={(g) => (
+          <button type="button" onClick={() => setOpenId(g.id)} className="group block w-full text-left">
+            <div className={cx('dr-tilt dr-stage relative aspect-[4/5] overflow-hidden rounded-dr-lg border border-line p-[4%] transition-shadow group-hover:shadow-[var(--dr-shadow-2)]', g.archive && 'opacity-50')}>
+              <GarmentImage garment={g} className="h-full w-full" />
+              {g.a_analyser && <span className="absolute left-2.5 top-2.5 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">À analyser</span>}
+              {!g.archive && estAuSale(g) && <span className="absolute right-2.5 top-2.5 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted">Au sale</span>}
+            </div>
+            <div className="mt-2.5 truncate text-[14px] font-medium leading-tight">{g.nom || 'Sans nom'}</div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
+              <Swatch hex={g.code_hex} size={8} /> <span className="truncate">{[g.sous_categorie, g.couleur_principale].filter(Boolean).join(' · ')}</span>
+            </div>
+          </button>
+        )} />
       )}
 
       {openId && <GarmentDetail key={openId} id={openId} autoEnhance={autoEnhance === openId} onClose={() => { setOpenId(null); setAutoEnhance(null); }} onOpen={setOpenId} />}

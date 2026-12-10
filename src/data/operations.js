@@ -76,10 +76,7 @@ const HANDLERS = {
   // ---------------------------------------------------------------- profil.json (fusion d'un patch)
   'profil.set': (doc, { patch }) => ({
     ...doc,
-    profil: normalizeProfil({
-      ...doc.profil, ...patch,
-      morphologie: { ...doc.profil.morphologie, ...(patch.morphologie || {}) },
-    }),
+    profil: normalizeProfil({ ...doc.profil, ...patch }),
   }),
 
   // ---------------------------------------------------------------- remplacement complet (migration)

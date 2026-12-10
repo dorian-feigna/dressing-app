@@ -1,6 +1,10 @@
-// Avatar du mannequin pixel art (profil.json → avatar) : carnation, cheveux, pilosité, yeux.
-// Sans dépendance graphique. Les couleurs vides (null) reprennent celles prélevées par la section
-// Colorimétrie (profil.colorimetrie.peau / cheveux / yeux), sinon une valeur neutre.
+// Couleurs du mannequin (profil.json → avatar) : carnation, cheveux, yeux. Sans dépendance graphique.
+// Par défaut (null), le mannequin affiche les couleurs de l'illustration de référence à l'identique
+// (public/assets/mannequin_reference.png : carnation claire, blond foncé bouclé, yeux bleus). Une couleur n'est
+// appliquée que si elle a été choisie explicitement dans l'onglet Profil.
+
+/** Couleurs moyennes mesurées sur la référence (vue Face) — affichées comme choix « Référence ». */
+export const REFERENCE_COULEURS = { carnation: '#DAAB93', cheveux: '#7D6232', yeux: '#6A7C88' };
 
 export const CARNATIONS = [
   { label: 'Porcelaine', hex: '#F2D8C6' },
@@ -16,73 +20,38 @@ export const CHEVEUX_COULEURS = [
   { label: 'Noir', hex: '#211C19' },
   { label: 'Brun foncé', hex: '#3B2A20' },
   { label: 'Châtain', hex: '#6A4A33' },
-  { label: 'Blond foncé', hex: '#9C7A4E' },
   { label: 'Blond', hex: '#D2B47A' },
   { label: 'Roux', hex: '#9A4A28' },
   { label: 'Gris', hex: '#9A9894' },
   { label: 'Blanc', hex: '#E4E1DA' },
 ];
 
-export const COUPES_CHEVEUX = [
-  { value: 'reference', label: 'Bouclés (mannequin de référence)' },
-  { value: 'nu', label: 'Crâne nu' },
-  { value: 'rase', label: 'Rasés' },
-  { value: 'court', label: 'Courts' },
-  { value: 'boucle', label: 'Bouclés courts' },
-  { value: 'mi-long', label: 'Mi-longs' },
-  { value: 'long', label: 'Longs' },
-  { value: 'chignon', label: 'Chignon' },
+export const YEUX_COULEURS = [
+  { label: 'Marron foncé', hex: '#3E2A1E' },
+  { label: 'Marron', hex: '#6B4423' },
+  { label: 'Noisette', hex: '#8A6A3A' },
+  { label: 'Vert', hex: '#5E7A4E' },
+  { label: 'Gris', hex: '#7D8790' },
 ];
 
-export const PILOSITES = [
-  { value: 'aucune', label: 'Aucune' },
-  { value: 'moustache', label: 'Moustache' },
-  { value: 'barbe-courte', label: 'Barbe de quelques jours' },
-  { value: 'barbe', label: 'Barbe' },
-];
-
-export const DEFAULT_AVATAR = { carnation: null, cheveux: null, coupe: null, pilosite: 'aucune', yeux: null };
+export const DEFAULT_AVATAR = { carnation: null, cheveux: null, yeux: null };
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const hexOrNull = (v) => (HEX.test(v || '') ? v.toUpperCase() : null);
 
-/** Avatar conforme (valeurs inconnues → automatique). */
+/** Avatar conforme : trois couleurs explicites ou null (référence). Tout autre champ est abandonné. */
 export function normalizeAvatar(raw) {
   const a = raw && typeof raw === 'object' ? raw : {};
-  return {
-    carnation: hexOrNull(a.carnation),
-    cheveux: hexOrNull(a.cheveux),
-    yeux: hexOrNull(a.yeux),
-    coupe: COUPES_CHEVEUX.some((c) => c.value === a.coupe) ? a.coupe : null,
-    pilosite: PILOSITES.some((c) => c.value === a.pilosite) ? a.pilosite : 'aucune',
-  };
+  return { carnation: hexOrNull(a.carnation), cheveux: hexOrNull(a.cheveux), yeux: hexOrNull(a.yeux) };
 }
 
 /**
- * Sous-ton de la colorimétrie : axe température de l'analyse (−1 froid … +1 chaud), 0 si inconnu.
- * Il teinte les ombres de la peau (rosées si froid, cuivrées si chaud).
- */
-export const warmthOf = (colorimetrie) => {
-  const t = Number(colorimetrie?.axes?.t);
-  return Number.isFinite(t) ? Math.max(-1, Math.min(1, t)) : 0;
-};
-
-/**
- * Valeurs effectives de l'avatar pour le rendu.
- * @returns {{ carnation, cheveux, yeux, coupe, pilosite, warmth, source: { carnation, cheveux, yeux } }}
+ * Couleurs effectives du mannequin.
+ * @returns {{ carnation: string|null, cheveux: string|null, yeux: string|null,
+ *             source: { carnation, cheveux, yeux } }} — null / 'reference' : pixels de la référence intacts
  */
 export function avatarEffectif(profil) {
   const a = normalizeAvatar(profil?.avatar);
-  const c = profil?.colorimetrie || {};
-  const pick = (own, colo, def) => (own ? [own, 'avatar'] : HEX.test(colo || '') ? [colo.toUpperCase(), 'colorimetrie'] : [def, 'defaut']);
-  const [carnation, sCarn] = pick(a.carnation, c.peau, CARNATIONS[2].hex);
-  const [cheveux, sChev] = pick(a.cheveux, c.cheveux, CHEVEUX_COULEURS[1].hex);
-  const [yeux, sYeux] = pick(a.yeux, c.yeux, '#4A3A2E');
-  return {
-    carnation, cheveux, yeux,
-    coupe: a.coupe || (profil?.sexe === 'femme' ? 'long' : 'reference'),
-    pilosite: a.pilosite,
-    warmth: warmthOf(c),
-    source: { carnation: sCarn, cheveux: sChev, yeux: sYeux },
-  };
+  const src = (v) => (v ? 'avatar' : 'reference');
+  return { ...a, source: { carnation: src(a.carnation), cheveux: src(a.cheveux), yeux: src(a.yeux) } };
 }

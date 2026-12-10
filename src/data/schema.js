@@ -12,7 +12,7 @@ export const COLLECTIONS = {
   dressing: { file: 'dressing.json', key: 'vetements' },
   tenues: { file: 'tenues.json', key: 'tenues' },
   journal: { file: 'journal_tenues.json', key: 'entrees' },
-  // Profil : objet unique (sexe, morphologie, colorimétrie) — la photo du visage n'y figure jamais
+  // Profil : objet unique (colorimétrie et couleurs du mannequin) — la photo du visage n'y figure jamais
   profil: { file: 'profil.json', key: 'profil', object: true },
 };
 

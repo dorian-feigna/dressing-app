@@ -11,11 +11,12 @@ import bundledSkill from '../styling/styling_skill.xml?raw';
 import { todayISO } from '../lib/format.js';
 
 const Ctx = createContext(null);
+const PROFIL_NETTOYE = 'dressing:profil-mannequin-fixe'; // nettoyage unique de profil.json (voir reload)
 export const useDressing = () => useContext(Ctx);
 
 export function DressingProvider({ adapter: externalAdapter, children }) {
   const [settings, setSettings] = useState(loadSettings);
-  // L'adaptateur ne dépend QUE des réglages de stockage (changer la morphologie ou la météo ne recharge rien)
+  // L'adaptateur ne dépend QUE des réglages de stockage (changer la météo ne recharge rien)
   const storageKey = JSON.stringify([settings.storage, settings.github]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const adapter = useMemo(() => externalAdapter || createAdapter(settings), [externalAdapter, storageKey]);
@@ -71,13 +72,11 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     try {
       const data = await adapter.loadAll();
       adopt(data);
-      // Migration : la morphologie était un réglage de l'appareil (settings.mannequin) avant profil.json
-      const old = settings.mannequin;
-      if (!data.offline && data.profil && !data.profil.updated_at && old && (old.sexe || old.taille !== 178 || old.epaules !== 1 || old.tour_taille !== 1 || old.hanches !== 1 || old.finition)) {
-        const patch = { morphologie: { taille: old.taille, epaules: old.epaules, tour_taille: old.tour_taille, hanches: old.hanches } };
-        if (old.sexe) patch.sexe = old.sexe;
-        if (old.finition) patch.finition = old.finition;
-        dispatch({ collection: 'profil', type: 'profil.set', payload: { patch } }).catch(() => {});
+      // Nettoyage unique (mannequin fixe) : profil.json réécrit sans sexe ni morphologie ni coiffure/pilosité
+      // (la normalisation les a déjà retirés en mémoire ; cette écriture les retire du fichier et du cache local).
+      if (!data.offline && localStorage.getItem(PROFIL_NETTOYE) !== '1') {
+        dispatch({ collection: 'profil', type: 'profil.set', payload: { patch: {} } })
+          .then(() => localStorage.setItem(PROFIL_NETTOYE, '1')).catch(() => {});
       }
       if (data.offline) notify('Hors ligne : affichage du cache local. Les modifications seront synchronisées au retour du réseau.');
     } catch (e) {
@@ -269,11 +268,10 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     },
     /**
      * Met à jour le profil. Affichage immédiat ; écriture regroupée 1 s après la dernière modification
-     * (les curseurs de morphologie ne déclenchent pas un commit GitHub par mouvement).
+     * (le sélecteur de couleur libre ne déclenche pas un commit GitHub par mouvement).
      */
     updateProfil(patch) {
-      const merge = (a, b) => ({ ...a, ...b, ...(a?.morphologie || b.morphologie ? { morphologie: { ...(a?.morphologie || {}), ...(b.morphologie || {}) } } : {}) });
-      profilPatch.current = merge(profilPatch.current || {}, patch);
+      profilPatch.current = { ...(profilPatch.current || {}), ...patch };
       setState((s) => ({ ...s, profil: applyOp(s.profil, { collection: 'profil', type: 'profil.set', payload: { patch } }) }));
       clearTimeout(profilTimer.current);
       profilTimer.current = setTimeout(() => {

@@ -3,7 +3,7 @@
 // Chaque vêtement scanné reçoit une forme (champ `forme` de dressing.json), proposée par l'IA à l'analyse
 // ou choisie dans la fiche ; à défaut, elle est déduite localement (inferForme). Le vêtement 3D est alors
 // MOULÉ sur le corps du mannequin (three/molded.js) : sections réelles du corps + aisances ci-dessous.
-// Il suit donc exactement le sexe et la morphologie choisis.
+// Il suit donc exactement la silhouette du mannequin de référence.
 //
 // Unités : fractions de la hauteur du corps (0,01 ≈ 1,8 cm pour 1,78 m).
 // Repères (L) mesurés sur le corps : neck, shoulder, waist, hip, crotch, knee, ankle, wrist.

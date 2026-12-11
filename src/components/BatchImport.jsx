@@ -31,7 +31,7 @@ const STATUT = {
 };
 
 /** Champs remis à zéro quand une fiche est refaite (ils seront relus par l'IA sur la bonne photo). */
-const CHAMPS_IA = ['categorie', 'sous_categorie', 'matiere', 'coupe', 'motif', 'saisons', 'formalite', 'forme', 'longueur', 'col', 'type_col', 'ourlet', 'fermeture', 'poignets'];
+const CHAMPS_IA = ['categorie', 'sous_categorie', 'matiere', 'motif', 'saisons', 'formalite', 'forme', 'type_col', 'manches', 'fermeture', 'coupe', 'longueur_buste', 'ourlet'];
 
 /** Identifiant suivant (vet_022 → vet_023) sans attendre le rafraîchissement de l'état. */
 const bump = (id, n) => id.replace(/(\d+)$/, (d) => String(Number(d) + n).padStart(d.length, '0'));

@@ -1,9 +1,13 @@
-// Formulaire de fiche technique (ajout et édition).
+// Formulaire de fiche technique (ajout et édition) : catégorie, sous-catégorie et structure de la taxonomie
+// (data/taxonomie.js) ; les champs structurels non applicables à la catégorie sont masqués (valeur null).
 
 import { Suspense, lazy, useState } from 'react';
-import { CATEGORIES, COUPES, FORMALITES, MOTIFS, SAISONS, SOUS_CATEGORIES, SOUS_TONS } from '../data/schema.js';
+import { FORMALITES, MOTIFS, SAISONS, SOUS_TONS } from '../data/schema.js';
 import { FORMES_PAR_ID, formesDe, inferForme } from '../data/formes.js';
-import { FERMETURES, LONGUEURS_PIECE, OURLETS, POIGNETS, TYPES_COL, detailsDe, ourletBas } from '../data/details3d.js';
+import {
+  CATEGORIES_TAXO, COUPES, EMMANCHURES, FERMETURES, LONGUEURS_BUSTE, MANCHES_LONGUEURS, OURLETS, POIGNETS, SOUS_CATEGORIES_TAXO, TYPES_COL,
+  champsApplicables, familleDe, sanitizeStructure,
+} from '../data/taxonomie.js';
 import { nameFromHex, undertoneFromHex } from '../lib/color.js';
 import { Button, Chip, Field, Select, Spinner } from './ui.jsx';
 
@@ -12,11 +16,13 @@ const FormePreview = lazy(() => import('./FormePreview.jsx').then((m) => ({ defa
 /** Fiche technique ; l'aperçu dessine la pièce sur le mannequin pixel art (sans photo). */
 export function GarmentForm({ value, onChange }) {
   const [preview, setPreview] = useState(false);
-  const formes = formesDe(value.categorie);
+  const formes = formesDe(familleDe(value));
+  const app = champsApplicables(value.categorie);
+  const aClasser = (list) => [{ value: '', label: 'À classer' }, ...list];
+  const setManche = (k) => (v) => onChange({ ...value, manches: { ...value.manches, [k]: v } });
   const auto = FORMES_PAR_ID[inferForme(value)];
   const set = (k) => (v) => onChange({ ...value, [k]: v });
   const toggleSaison = (s) => set('saisons')(value.saisons.includes(s) ? value.saisons.filter((x) => x !== s) : [...value.saisons, s]);
-  const sousCats = SOUS_CATEGORIES[value.categorie] || [];
 
   return (
     <div className="grid grid-cols-2 gap-x-4 gap-y-5">
@@ -24,11 +30,11 @@ export function GarmentForm({ value, onChange }) {
         <input className="dr-input" value={value.nom} onChange={(e) => set('nom')(e.target.value)} placeholder="Pull col rond maille mérinos" />
       </Field>
       <Field label="Catégorie">
-        <Select value={value.categorie} onChange={(v) => onChange({ ...value, categorie: v, sous_categorie: '', forme: null })} options={CATEGORIES} />
+        {/* Changement de catégorie : sous-catégorie et structure repartent « à classer » ou « non applicable » */}
+        <Select value={value.categorie} onChange={(v) => onChange(sanitizeStructure({ ...value, categorie: v, sous_categorie: '', forme: null }))} options={CATEGORIES_TAXO} />
       </Field>
       <Field label="Sous-catégorie">
-        <input className="dr-input" list="dr-souscats" value={value.sous_categorie} onChange={(e) => set('sous_categorie')(e.target.value)} />
-        <datalist id="dr-souscats">{sousCats.map((s) => <option key={s} value={s} />)}</datalist>
+        <Select value={value.sous_categorie || ''} onChange={set('sous_categorie')} options={aClasser(SOUS_CATEGORIES_TAXO[value.categorie] || [])} />
       </Field>
       <Field label="Couleur principale">
         <input className="dr-input" value={value.couleur_principale} onChange={(e) => set('couleur_principale')(e.target.value)} />
@@ -46,8 +52,24 @@ export function GarmentForm({ value, onChange }) {
         <datalist id="dr-motifs">{MOTIFS.map((s) => <option key={s} value={s} />)}</datalist>
       </Field>
       <Field label="Matière"><input className="dr-input" value={value.matiere} onChange={(e) => set('matiere')(e.target.value)} placeholder="Laine mérinos" /></Field>
-      <Field label="Coupe"><Select value={value.coupe} onChange={set('coupe')} options={COUPES} /></Field>
-      {formes.length === 0 && value.categorie === 'Vestes & Manteaux' && (
+      {app.length > 0 && (
+        <div className="col-span-2 grid grid-cols-2 gap-x-4 gap-y-5 border-t border-line pt-5">
+          <div className="dr-label col-span-2 -mb-2">Structure de la pièce</div>
+          {app.includes('coupe') && <Field label="Coupe"><Select value={value.coupe || ''} onChange={set('coupe')} options={aClasser(COUPES)} /></Field>}
+          {app.includes('fermeture') && <Field label="Fermeture"><Select value={value.fermeture || ''} onChange={set('fermeture')} options={aClasser(FERMETURES)} /></Field>}
+          {app.includes('type_col') && <Field label="Type de col"><Select value={value.type_col || ''} onChange={set('type_col')} options={aClasser(TYPES_COL)} /></Field>}
+          {app.includes('longueur_buste') && <Field label="Longueur du buste"><Select value={value.longueur_buste || ''} onChange={set('longueur_buste')} options={aClasser(LONGUEURS_BUSTE)} /></Field>}
+          {app.includes('ourlet') && <Field label="Ourlet"><Select value={value.ourlet || ''} onChange={set('ourlet')} options={aClasser(OURLETS)} /></Field>}
+          {app.includes('manches') && (
+            <>
+              <Field label="Manches — longueur"><Select value={value.manches?.longueur || ''} onChange={setManche('longueur')} options={aClasser(MANCHES_LONGUEURS)} /></Field>
+              <Field label="Manches — emmanchure"><Select value={value.manches?.emmanchure || ''} onChange={setManche('emmanchure')} options={aClasser(EMMANCHURES)} /></Field>
+              <Field label="Manches — poignet"><Select value={value.manches?.poignet || ''} onChange={setManche('poignet')} options={aClasser(POIGNETS)} /></Field>
+            </>
+          )}
+        </div>
+      )}
+      {formes.length === 0 && familleDe(value) === 'Vestes & Manteaux' && (
         <Field label="Aperçu sur le mannequin" className="col-span-2">
           <Button variant="secondary" onClick={() => setPreview((p) => !p)}>{preview ? 'Masquer' : 'Aperçu'}</Button>
           {preview && (
@@ -73,28 +95,6 @@ export function GarmentForm({ value, onChange }) {
               </Suspense>
             </div>
           )}
-        </Field>
-      )}
-      {(value.categorie === 'Hauts' || value.categorie === 'Vestes & Manteaux') && (() => {
-        const det = detailsDe(value);
-        const opt = (list, key) => [{ value: '', label: `Automatique — ${list.find((o) => o.value === det.auto[key])?.label || ''}` }, ...list];
-        // Type de col : l'ancien champ « col » est effacé dès qu'un type est choisi (une seule source de vérité)
-        return (
-          <>
-            <Field label="Type de col" hint="Attribut structurel : dessin du col sur le mannequin.">
-              <Select value={value.type_col || ''} onChange={(v) => onChange({ ...value, type_col: v, col: '' })} options={opt(TYPES_COL, 'type_col')} />
-            </Field>
-            <Field label="Ourlet"><Select value={value.ourlet || ''} onChange={set('ourlet')} options={opt(OURLETS, 'ourlet')} /></Field>
-            <Field label="Fermeture"><Select value={value.fermeture || ''} onChange={set('fermeture')} options={opt(FERMETURES, 'fermeture')} /></Field>
-            <Field label="Longueur"><Select value={value.longueur || ''} onChange={set('longueur')} options={opt(LONGUEURS_PIECE, 'longueur')} /></Field>
-            <Field label="Poignets"><Select value={value.poignets || ''} onChange={set('poignets')} options={opt(POIGNETS, 'poignets')} /></Field>
-          </>
-        );
-      })()}
-      {value.categorie === 'Bas' && (
-        <Field label="Ourlet" hint="Bord-côte : bas de jambe resserré (jogging). Droit : jambe tombante.">
-          <Select value={value.ourlet || ''} onChange={set('ourlet')}
-            options={[{ value: '', label: `Automatique — ${OURLETS.find((o) => o.value === ourletBas({ ...value, ourlet: '' }))?.label}` }, ...OURLETS.filter((o) => o.value !== 'arrondi')]} />
         </Field>
       )}
       <Field label="Formalité">

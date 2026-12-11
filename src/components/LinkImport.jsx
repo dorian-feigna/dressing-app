@@ -1,5 +1,6 @@
 // Import depuis le lien d'une boutique : lecture de la page via le relais, choix des photos face / dos.
 
+import { sousCategorieLabel } from '../data/taxonomie.js';
 import { useEffect, useMemo, useState } from 'react';
 import { importProduct } from '../services/productImport.js';
 import { chipColor, classifyBlob, garmentMask, recolorBlob } from '../lib/recolor.js';
@@ -162,7 +163,7 @@ export function LinkImport({ relay, initialUrl = '', onPick, onCancel, onOpenSet
           <div className="mb-4">
             <div className="text-[15px] font-semibold">{data.fields.nom || p.nom}</div>
             <div className="text-[13px] text-muted">
-              {[data.fields.marque, data.fields.prix_achat ? formatEUR(data.fields.prix_achat, 2) : p.prix ? `${p.prix} ${p.devise}` : 'prix non trouvé', data.fields.sous_categorie, data.fields.matiere, color?.name || data.fields.couleur_principale].filter(Boolean).join(' · ')}
+              {[data.fields.marque, data.fields.prix_achat ? formatEUR(data.fields.prix_achat, 2) : p.prix ? `${p.prix} ${p.devise}` : 'prix non trouvé', sousCategorieLabel(data.fields), data.fields.matiere, color?.name || data.fields.couleur_principale].filter(Boolean).join(' · ')}
             </div>
           </div>
           {data.colors?.length > 1 && (

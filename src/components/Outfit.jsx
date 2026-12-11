@@ -1,5 +1,6 @@
 // Briques d'affichage des tenues : collage, pastilles de règles, carte météo.
 
+import { familleDe } from '../data/taxonomie.js';
 import { useState } from 'react';
 import { GarmentImage } from './GarmentImage.jsx';
 import { Button, cx } from './ui.jsx';
@@ -9,7 +10,7 @@ const ORDER = ['Vestes & Manteaux', 'Hauts', 'Ensembles', 'Bas', 'Chaussures', '
 
 /** Collage éditorial compact : pièces ordonnées de haut en bas de silhouette. */
 export function OutfitCollage({ garments, className }) {
-  const items = [...garments].sort((a, b) => ORDER.indexOf(a.categorie) - ORDER.indexOf(b.categorie));
+  const items = [...garments].sort((a, b) => ORDER.indexOf(familleDe(a)) - ORDER.indexOf(familleDe(b)));
   const n = items.length;
   const cols = n <= 1 ? 1 : n === 2 || n === 4 ? 2 : 3;
   const pad = (cols - (n % cols)) % cols; // cellules vides pour compléter la grille

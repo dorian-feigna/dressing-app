@@ -4,6 +4,7 @@
 // Les événements de déplacement des poignées remontent (bubbling) jusqu'au calque parent.
 // Gestes : glisser (souris / doigt), pincer à deux doigts pour redimensionner, poignées d'échelle et de rotation.
 
+import { familleDe } from '../data/taxonomie.js';
 import { useRef } from 'react';
 import { useImageUrl } from '../data/DressingStore.jsx';
 import { cx } from './ui.jsx';
@@ -136,8 +137,9 @@ export function autoLayout(garments) {
   };
   const used = {};
   return garments.map((g, i) => {
-    const s = slots[g.categorie] || { x: 0.3, y: 0.3, w: 0.3 };
-    const k = used[g.categorie] = (used[g.categorie] || 0) + 1;
+    const f = familleDe(g);
+    const s = slots[f] || { x: 0.3, y: 0.3, w: 0.3 };
+    const k = used[f] = (used[f] || 0) + 1;
     const shift = (k - 1) * 0.06;
     return { vet_id: g.id, x: s.x + shift, y: s.y + shift, w: s.w, rot: 0, z: i + 1 };
   });

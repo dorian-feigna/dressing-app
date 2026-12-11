@@ -1,5 +1,6 @@
 // Sélecteur de pièces réutilisable (calendrier, essayage, styliste).
 
+import { categorieLabel } from '../data/taxonomie.js';
 import { useMemo, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { CATEGORIES } from '../data/schema.js';
@@ -41,7 +42,7 @@ export function GarmentPicker({ open, onClose, initial = [], onConfirm, title = 
       </>}>
       <div className="dr-scroll-x -mx-1 mb-4 flex gap-2 px-1">
         <Chip active={!cat} onClick={() => setCat('')}>Tout</Chip>
-        {CATEGORIES.map((c) => <Chip key={c} active={cat === c} onClick={() => setCat(c)}>{c}</Chip>)}
+        {CATEGORIES.map((c) => <Chip key={c} active={cat === c} onClick={() => setCat(c)}>{categorieLabel(c)}</Chip>)}
       </div>
       <GarmentGrid garments={list} selected={selected} onToggle={toggle} />
     </Sheet>

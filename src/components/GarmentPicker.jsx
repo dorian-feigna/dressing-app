@@ -1,10 +1,13 @@
 // Sélecteur de pièces réutilisable (calendrier, essayage, styliste).
+// Mode « rangees » (Essayage) : mêmes rangées horizontales que l'onglet Dressing (Vestes → Accessoires) ; une pièce
+// par catégorie (un clic remplace la pièce portée de la même catégorie, les accessoires se cumulent), re-cliquer retire.
 
 import { categorieLabel } from '../data/taxonomie.js';
 import { useMemo, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { CATEGORIES } from '../data/schema.js';
 import { GarmentImage } from './GarmentImage.jsx';
+import { GarmentRows } from './GarmentRows.jsx';
 import { Button, Chip, Sheet, cx } from './ui.jsx';
 import { IconCheck } from './Icons.jsx';
 
@@ -26,12 +29,17 @@ export function GarmentGrid({ garments, selected = [], onToggle, compact }) {
   );
 }
 
-export function GarmentPicker({ open, onClose, initial = [], onConfirm, title = 'Choisir des pièces' }) {
-  const { garments } = useDressing();
+export function GarmentPicker({ open, onClose, initial = [], onConfirm, title = 'Choisir des pièces', rangees = false }) {
+  const { garments, garmentsById } = useDressing();
   const [selected, setSelected] = useState(initial);
   const [cat, setCat] = useState('');
   const list = useMemo(() => garments.filter((g) => !g.archive && (!cat || g.categorie === cat)), [garments, cat]);
-  const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const toggle = (id) => setSelected((s) => {
+    if (s.includes(id)) return s.filter((x) => x !== id);
+    const c = garmentsById[id]?.categorie;
+    // Essayage : une seule pièce portée par catégorie, sauf les accessoires
+    return rangees && c !== 'accessoires' ? [...s.filter((x) => garmentsById[x]?.categorie !== c), id] : [...s, id];
+  });
 
   return (
     <Sheet open={open} onClose={onClose} title={title} wide
@@ -44,7 +52,20 @@ export function GarmentPicker({ open, onClose, initial = [], onConfirm, title = 
         <Chip active={!cat} onClick={() => setCat('')}>Tout</Chip>
         {CATEGORIES.map((c) => <Chip key={c} active={cat === c} onClick={() => setCat(c)}>{categorieLabel(c)}</Chip>)}
       </div>
-      <GarmentGrid garments={list} selected={selected} onToggle={toggle} />
+      {rangees ? (
+        <GarmentRows items={list} width="w-[30vw] max-w-[132px] sm:w-[128px]" renderItem={(g) => {
+          const on = selected.includes(g.id);
+          return (
+            <button type="button" onClick={() => toggle(g.id)} aria-pressed={on} className="group block w-full text-left">
+              <div className={cx('dr-stage dr-press relative aspect-square rounded-dr-lg border p-[12%] transition-colors', on ? 'border-ink ring-2 ring-ink' : 'border-line hover:border-line-strong')}>
+                <GarmentImage garment={g} className="h-full w-full" />
+                {on && <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-ink px-1.5 py-0.5 text-[10px] font-medium text-surface"><IconCheck size={10} /> Portée</span>}
+              </div>
+              <div className={cx('mt-1.5 truncate text-[12px]', on ? 'font-medium text-ink' : 'text-muted')}>{g.nom || 'Sans nom'}</div>
+            </button>
+          );
+        }} />
+      ) : <GarmentGrid garments={list} selected={selected} onToggle={toggle} />}
     </Sheet>
   );
 }

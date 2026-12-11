@@ -5,16 +5,17 @@
 // explicitement dans le Profil.
 // Affichage : canvas dimensionné en pixels physiques (taille CSS × devicePixelRatio), réduction par paliers
 // de 50 % puis lissage haute qualité → rendu net sur écran standard comme Retina, sur fond albâtre.
-// ÉTAPE EN COURS : vêtements masqués (AFFICHER_VETEMENTS) ; les patrons seront raccordés à l'étape suivante.
+// Vêtements : engine/garmentRenderer.js les dessine dans la grille native du pixel art, calque par calque, d'après la
+// structure des fiches (catégorie, sous-catégorie, col, manches, fermeture, coupe, longueur, ourlet, couleur, motif).
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { BACKGROUND } from '../engine/pixelArtEngine.js';
 import { loadMannequin, mannequinView } from '../engine/mannequinLoader.js';
+import { bodyMaps, dressView } from '../engine/garmentRenderer.js';
 import { avatarEffectif } from '../data/avatar.js';
 import { Segmented, cx } from './ui.jsx';
 
-/** Désactivé temporairement : seul le mannequin de base est affiché (validation de la fidélité visuelle). */
-export const AFFICHER_VETEMENTS = false;
+export const AFFICHER_VETEMENTS = true;
 const MAX_HEIGHT = 640; // hauteur d'affichage maximale (px CSS)
 
 const VIEWS = [{ value: 'duo', label: 'Face + Dos' }, { value: 'face', label: 'Face' }, { value: 'dos', label: 'Dos' }];
@@ -77,11 +78,14 @@ function FigureCanvas({ img, label }) {
 }
 
 /**
- * @param pieces      vêtements portés (fiches dressing.json) — non affichés tant que AFFICHER_VETEMENTS est faux
- * @param profil      profil (avatar : couleurs choisies, colorimetrie)
- * @param view        vue imposée ('duo' | 'face' | 'dos') ; sinon bascule affichée
+ * @param pieces       vêtements portés (fiches dressing.json)
+ * @param profil       profil (avatar : couleurs choisies, colorimetrie)
+ * @param view         vue imposée ('duo' | 'face' | 'dos') ; sinon bascule affichée
+ * @param vesteOuverte veste ou manteau porté ouvert (vue Face)
+ * @param hautRentre   haut de base rentré dans le pantalon (la ceinture devient visible)
+ * @param adjustments  { [id]: { ampleur, longueur } } en cm
  */
-export const PixelMannequin = forwardRef(function PixelMannequin({ profil, view: forced, showToggle = true, className }, ref) {
+export const PixelMannequin = forwardRef(function PixelMannequin({ profil, pieces = [], vesteOuverte = false, hautRentre = false, adjustments, view: forced, showToggle = true, className }, ref) {
   const [view, setView] = useState(forced || 'duo');
   const [error, setError] = useState(null);
   const [mannequin, setMannequin] = useState(null);
@@ -94,8 +98,13 @@ export const PixelMannequin = forwardRef(function PixelMannequin({ profil, view:
     return () => { alive = false; };
   }, []);
 
-  const face = useMemo(() => (!mannequin || v === 'dos' ? null : mannequinView(mannequin, 'face', avatar)), [mannequin, v, avatar]);
-  const dos = useMemo(() => (!mannequin || v === 'face' ? null : mannequinView(mannequin, 'dos', avatar)), [mannequin, v, avatar]);
+  const opts = useMemo(() => ({ vesteOuverte, hautRentre, adjustments }), [vesteOuverte, hautRentre, adjustments]);
+  const habiller = (view) => {
+    const base = mannequinView(mannequin, view, avatar);
+    return AFFICHER_VETEMENTS && pieces.length ? dressView(base, bodyMaps(mannequin)[view], view, pieces, opts) : base;
+  };
+  const face = useMemo(() => (!mannequin || v === 'dos' ? null : habiller('face')), [mannequin, v, avatar, pieces, opts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dos = useMemo(() => (!mannequin || v === 'face' ? null : habiller('dos')), [mannequin, v, avatar, pieces, opts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useImperativeHandle(ref, () => ({
     /** PNG des vues affichées à la résolution native, fond albâtre. */

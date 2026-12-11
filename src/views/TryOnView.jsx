@@ -1,8 +1,8 @@
 // Essayage : onglet unique qui regroupe l'essayage sur le mannequin, le Styliste IA et le Studio (planches).
 // Les couleurs du mannequin et la colorimétrie se règlent uniquement dans l'onglet Profil.
-//  • Mannequin (illimité, local, instantané) : figurine pixel art Face et Dos (engine/), habillée par la
-//    bibliothèque de patrons d'après les fiches (catégorie, forme, coupe, col, fermeture, couleur, motif) ;
-//    vues Face, Dos ou Face + Dos ; ajustement d'ampleur et de longueur par pièce.
+//  • Mannequin (illimité, local, instantané) : figurine pixel art Face et Dos, habillée par engine/garmentRenderer.js
+//    d'après la structure des fiches ; vues Face, Dos ou Face + Dos ; veste ouverte / fermée, haut rentré ;
+//    ajustement d'ampleur et de longueur par pièce. Choix des pièces en rangées, comme l'onglet Dressing.
 //  • Styliste IA : tenues générées (occasion, météo, règles du styling_skill.xml, inspiration), appliquées
 //    d'un geste sur le mannequin (« Essayer »).
 //  • Studio : planches de tenues composées à la main, essayables de même.
@@ -42,6 +42,8 @@ export function TryOnView({ params, navigate }) {
   const [adjust, setAdjust] = useState({}); // { [id]: { ampleur, longueur } } en pixels (≈ cm)
   const [selected, setSelected] = useState(null);
   const [picker, setPicker] = useState(false);
+  const [vesteOuverte, setVesteOuverte] = useState(false);
+  const [hautRentre, setHautRentre] = useState(false);
   const viewer = useRef(null);
   const pieces = useMemo(() => ids.map((id) => garmentsById[id]).filter(Boolean), [ids, garmentsById]);
 
@@ -82,13 +84,29 @@ export function TryOnView({ params, navigate }) {
       {mode === 'mannequin' && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="relative overflow-hidden rounded-dr-xl border border-line">
-            <PixelMannequin ref={viewer} pieces={pieces} profil={profil} adjustments={adjust} className="min-h-[420px]" />
+            <PixelMannequin ref={viewer} pieces={pieces} profil={profil} adjustments={adjust} vesteOuverte={vesteOuverte} hautRentre={hautRentre} className="min-h-[420px]" />
             <div className="absolute right-3 top-3">
               <IconButton label="Exporter en PNG" className="dr-glass" onClick={async () => downloadBlob(await viewer.current.exportPNG(), 'essayage.png')}><IconDownload size={17} /></IconButton>
             </div>
           </div>
 
           <div className="space-y-4">
+            {(pieces.some((g) => g.categorie === 'vestes') || pieces.some((g) => g.sous_categorie === 'ceinture')) && (
+              <div className="dr-card space-y-3 p-4">
+                {pieces.some((g) => g.categorie === 'vestes') && (
+                  <div className="flex items-center justify-between gap-3 text-[13px]">
+                    <span className="font-medium">Veste</span>
+                    <Segmented value={vesteOuverte ? 'ouverte' : 'fermee'} onChange={(v) => setVesteOuverte(v === 'ouverte')} options={[{ value: 'ouverte', label: 'Ouverte' }, { value: 'fermee', label: 'Fermée' }]} />
+                  </div>
+                )}
+                {pieces.some((g) => g.sous_categorie === 'ceinture') && (
+                  <div className="flex items-center justify-between gap-3 text-[13px]">
+                    <span className="font-medium">Haut</span>
+                    <Segmented value={hautRentre ? 'rentre' : 'sorti'} onChange={(v) => setHautRentre(v === 'rentre')} options={[{ value: 'rentre', label: 'Rentré' }, { value: 'sorti', label: 'Sorti' }]} />
+                  </div>
+                )}
+              </div>
+            )}
             {pieces.length > 0 && (
               <div className="dr-card space-y-4 p-4">
                 <div className="text-[13px] font-semibold">Ajuster une pièce</div>
@@ -124,7 +142,7 @@ export function TryOnView({ params, navigate }) {
       )}
       {mode === 'pro' && <ProMode pieces={pieces} notify={notify} garmentsById={garmentsById} getImageUrl={getImageUrl} />}
 
-      {picker && <GarmentPicker open initial={ids} onClose={() => setPicker(false)} onConfirm={setIds} title="Pièces à essayer" />}
+      {picker && <GarmentPicker open rangees initial={ids} onClose={() => setPicker(false)} onConfirm={setIds} title="Pièces à essayer" />}
     </div>
   );
 }

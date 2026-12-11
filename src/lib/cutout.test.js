@@ -61,8 +61,9 @@ describe('duplication dans un autre coloris', () => {
     expect(d).toMatchObject({
       id: 'vet_016', image_path: './images/vet_016.webp', nom: 'Pull col rond bordeaux', code_hex: '#6D1F2B',
       couleur_principale: 'Bordeaux', sous_ton: 'chaud', date_ajout: '2026-11-29', nb_ports: 0, dernier_port: null,
-      categorie: 'Hauts', sous_categorie: 'Pull', coupe: 'Ajustée', matiere: 'Laine mérinos', type_col: 'col_rond',
-      ourlet: 'bord_cote', fermeture: 'aucune', motif: 'Uni', saisons: ['Hiver'], formalite: 3, duplique_de: 'vet_004',
+      // Source à l'ancien schéma : migrée (pull → pulls_sweats, sous-catégorie à classer), anciens détails conservés
+      categorie: 'pulls_sweats', sous_categorie: '', coupe: 'ajustee', matiere: 'Laine mérinos', type_col: '',
+      details_historiques: { type_col: 'col_rond', ourlet: 'bord_cote', fermeture: 'aucune' }, motif: 'Uni', saisons: ['Hiver'], formalite: 3, duplique_de: 'vet_004',
     });
     expect(d.prix_achat).toBe(null);
     expect(d.lien_achat).toBe('');

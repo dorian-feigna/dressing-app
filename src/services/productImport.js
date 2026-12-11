@@ -7,7 +7,7 @@
 // 3. Correspondance avec la fiche : nom, marque, prix, matière, couleur, catégorie et sous-catégorie
 //    (mots-clés), lien d'achat. L'IA complète ensuite le reste à partir de la photo choisie.
 
-import { SOUS_CATEGORIES } from '../data/schema.js';
+import { migrerTaxonomie } from '../data/taxonomie.js';
 import { colorFromUrl, findPrice, parseUniqlo, priceApiUrl, uniqloInfo } from './shops/uniqlo.js';
 
 export class ImportError extends Error {}
@@ -186,7 +186,11 @@ export function productToGarment(p) {
   // Le nom du produit prime ; la catégorie de la boutique (fil d'Ariane) ne sert qu'à défaut
   const name = p.nom.toLowerCase();
   const hit = MOTS_CLES.find(([re]) => re.test(name)) || MOTS_CLES.find(([re]) => re.test(p.categorie.toLowerCase()));
-  if (hit && SOUS_CATEGORIES[hit[1]]?.includes(hit[2])) { put('categorie', hit[1]); put('sous_categorie', hit[2]); }
+  if (hit) {
+    // Mots-clés exprimés dans l'ancien vocabulaire : convertis en identifiants de la taxonomie
+    const t = migrerTaxonomie({ categorie: hit[1], sous_categorie: hit[2] });
+    put('categorie', t.categorie); put('sous_categorie', t.sous_categorie);
+  }
   const matText = `${p.matiere} ${p.description}`.toLowerCase();
   const mat = p.matiere || MATIERES.find((m) => matText.includes(m));
   if (mat) put('matiere', mat.charAt(0).toUpperCase() + mat.slice(1));

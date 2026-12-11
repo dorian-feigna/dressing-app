@@ -2,6 +2,7 @@
 // Il contrôle TOUTE tenue, quelle que soit sa source (manuelle, règles locales, Gemini, Claude) :
 // l'IA propose, les règles vérifient. Les seuils chiffrés doivent rester alignés avec le XML.
 
+import { familleDe } from '../data/taxonomie.js';
 import { isNeutral, lightness, normalize } from '../lib/color.js';
 import { seasonOf } from '../lib/format.js';
 import { SAISONS_COULEUR, STATUT_LABEL, colorMatch, nearFace } from './colorimetry.js';
@@ -20,7 +21,7 @@ export const SEUILS = {
   vent: 30,
 };
 
-const AMPLES = ['ample', 'oversize'];
+const AMPLES = ['ample', 'oversize', 'ample_oversize'];
 const TEXTURES = ['cotele', 'torsade', 'grosse maille', 'velours', 'laine bouillie', 'sherpa', 'mohair'];
 const MATIERES_CHAUDES = ['laine', 'cachemire', 'velours', 'flanelle', 'merinos', 'drap', 'sherpa', 'mohair', 'alpaga'];
 const MATIERES_FRAGILES_PLUIE = ['daim', 'suede', 'nubuck', 'toile'];
@@ -28,7 +29,7 @@ const EXTERIEURS_CHAUDS = ['manteau', 'doudoune', 'parka', 'caban', 'drap', 'duv
 
 const isAmple = (g) => g && AMPLES.includes(normalize(g.coupe));
 const isTextured = (g) => g && TEXTURES.some((t) => normalize(`${g.motif} ${g.matiere} ${g.nom}`).includes(t));
-const cat = (items, c) => items.filter((g) => g.categorie === c);
+const cat = (items, c) => items.filter((g) => familleDe(g) === c);
 
 /** Rôles d'une tenue : haut principal, bas, couche extérieure, chaussures. */
 export function rolesOf(items) {

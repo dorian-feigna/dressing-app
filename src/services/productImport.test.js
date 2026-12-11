@@ -28,7 +28,7 @@ describe('import depuis un lien', () => {
     expect(p.images).toEqual(['https://cdn.exemple.fr/img/pull-1.jpg', 'https://cdn.exemple.fr/img/pull-2.jpg']);
     expect(p.url).toBe('https://www.exemple.fr/fr/p/pull-merinos-123');
     const { fields, touched } = productToGarment(p);
-    expect(fields).toMatchObject({ categorie: 'Hauts', sous_categorie: 'Pull', matiere: 'Laine mérinos', prix_achat: 89, marque: 'Maison Exemple', couleur_principale: 'Bleu marine' });
+    expect(fields).toMatchObject({ categorie: 'pulls_sweats', matiere: 'Laine mérinos', prix_achat: 89, marque: 'Maison Exemple', couleur_principale: 'Bleu marine' });
     expect(touched).toContain('nom');
   });
   it('OpenGraph : titre nettoyé, prix à virgule, plusieurs images', () => {
@@ -36,7 +36,7 @@ describe('import depuis un lien', () => {
     expect(p.prix).toBe(119.9);
     expect(p.images).toEqual(['https://img.denim.co/jean-front.jpg', 'https://img.denim.co/jean-back.jpg']);
     const { fields } = productToGarment(p);
-    expect(fields).toMatchObject({ nom: 'Jean droit brut', categorie: 'Bas', sous_categorie: 'Jean', marque: 'Denim Co' });
+    expect(fields).toMatchObject({ nom: 'Jean droit brut', categorie: 'pantalons', sous_categorie: 'jean', marque: 'Denim Co' });
   });
   it('lien extrait d’un texte partagé', () => {
     expect(firstUrl('Regarde ce pull https://shop.fr/p/1?x=2 dispo')).toBe('https://shop.fr/p/1?x=2');

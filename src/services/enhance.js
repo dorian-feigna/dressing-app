@@ -9,6 +9,7 @@
 //  3. Garde-robe la détoure, la centre et compare sa couleur à celle de la pièce (CIEDE2000) : si l'écart est
 //     visible, l'utilisateur choisit (retouche telle quelle, retouche recolorée à la couleur d'origine, ou photo actuelle).
 
+import { categorieLabel, familleDe, sousCategorieLabel } from '../data/taxonomie.js';
 import { deltaE2000, hexToLab } from './colorimetry.js';
 
 export const STYLES = {
@@ -43,8 +44,8 @@ const MISE_EN_FORME = {
  */
 export function buildEnhancePrompt(garment = {}, { style = 'plat' } = {}) {
   const st = STYLES[style] ? style : 'plat';
-  const piece = [garment.sous_categorie || garment.categorie, garment.nom && `« ${garment.nom} »`].filter(Boolean).join(' ') || 'le vêtement';
-  const forme = MISE_EN_FORME[st][garment.categorie] || MISE_EN_FORME[st].Hauts;
+  const piece = [sousCategorieLabel(garment) || categorieLabel(garment.categorie), garment.nom && `« ${garment.nom} »`].filter(Boolean).join(' ') || 'le vêtement';
+  const forme = MISE_EN_FORME[st][familleDe(garment)] || MISE_EN_FORME[st].Hauts;
   const presentation = st === 'plat'
     ? 'Mise à plat (flat lay) vue exactement de dessus, appareil parallèle au vêtement, sans perspective.'
     : 'Mannequin invisible (« ghost mannequin ») : le vêtement garde le volume d\'un corps, mais aucune personne, aucun mannequin, aucune main n\'est visible.';

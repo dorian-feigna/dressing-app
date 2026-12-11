@@ -1,6 +1,7 @@
 // Générateur local de tenues (sans IA, sans réseau) : énumère les combinaisons plausibles,
 // les note avec le moteur de règles et favorise les pièces dormantes pour faire tourner le dressing.
 
+import { familleDe } from '../data/taxonomie.js';
 import { evaluateOutfit, rolesOf, SEUILS } from './stylingRules.js';
 import { OCCASIONS } from '../data/schema.js';
 import { daysBetween, seasonOf, todayISO } from '../lib/format.js';
@@ -43,13 +44,13 @@ export function generateOutfits(garments, { meteo = null, occasion = 'Décontrac
   const [fmin, fmax] = occ.formalite;
   // Pièces actives et propres (panier à linge : services/laundry.js)
   const actifs = garments.filter((g) => !g.archive && !estAuSale(g) && !exclude.includes(g.id));
-  const pool = (c, strict = true) => actifs.filter((g) => g.categorie === c
+  const pool = (c, strict = true) => actifs.filter((g) => familleDe(g) === c
     && (!g.saisons?.length || g.saisons.includes(saison))
     && (!strict || (g.formalite >= fmin - 1 && g.formalite <= fmax + 1)));
 
   const hauts = pool('Hauts'), bas = pool('Bas'), chaussures = pool('Chaussures');
   const exterieurs = pool('Vestes & Manteaux', false);
-  const echarpes = actifs.filter((g) => g.categorie === 'Accessoires' && /echarpe|écharpe|bonnet/i.test(`${g.sous_categorie} ${g.nom}`));
+  const echarpes = actifs.filter((g) => familleDe(g) === 'Accessoires' && /echarpe|écharpe|bonnet|couvre_chef/i.test(`${g.sous_categorie} ${g.nom}`));
   const t = meteo?.ressenti;
   const besoinExt = Number.isFinite(t) && t <= SEUILS.frais;
   const besoinEcharpe = Number.isFinite(t) && t <= 5;

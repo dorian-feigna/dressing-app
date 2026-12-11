@@ -2,13 +2,15 @@
 
 import { formatDateLong, seasonOf } from '../lib/format.js';
 import { colorimetryPromptText } from './colorimetry.js';
-import { FORMES } from '../data/formes.js';
+import { categorieLabel, familleDe, sousCategorieLabel, taxonomieTexte } from '../data/taxonomie.js';
+
+const TAXONOMIE_TEXTE = taxonomieTexte();
 import { estAuSale } from './laundry.js';
 
 /** Dressing compact (jetons économisés) : pièces actives et propres, attributs utiles au stylisme. */
 export function compactWardrobe(garments) {
   return garments.filter((g) => !g.archive && !estAuSale(g)).map((g) => ({
-    id: g.id, nom: g.nom, cat: g.categorie, sous_cat: g.sous_categorie, couleur: g.couleur_principale, hex: g.code_hex,
+    id: g.id, nom: g.nom, cat: familleDe(g), sous_cat: sousCategorieLabel(g), couleur: g.couleur_principale, hex: g.code_hex,
     ton: g.sous_ton, motif: g.motif, matiere: g.matiere, coupe: g.coupe, saisons: g.saisons, formalite: g.formalite,
     dernier_port: g.dernier_port,
   }));
@@ -56,8 +58,8 @@ export function claudeDesktopAnalyzePrompt() {
   return `Dans le dossier dressing-data (serveur MCP filesystem) :
 1. Lis styling_skill.xml (section <claude_desktop_protocol>) puis dressing.json.
 2. Pour chaque vêtement avec "a_analyser": true, ouvre son image (champ image_path) et complète les champs vides :
-   nom, categorie, sous_categorie, couleur_principale, code_hex, sous_ton, motif, matiere, coupe, saisons, formalite,
-   et "forme" (forme de base 3D) pour les Hauts et les Bas : ${FORMES.map((f) => `${f.id} (${f.categorie})`).join(', ')}.
+   nom, couleur_principale, code_hex, sous_ton, motif, matiere, saisons, formalite, puis la structure en identifiants exacts :
+   ${TAXONOMIE_TEXTE}
    Si tu ne peux pas lire l'image, dis-le et ne devine pas.
 3. Passe "a_analyser" à false pour chaque fiche complétée, mets à jour updated_at et conserve le format exact du fichier.
 4. Liste-moi les fiches modifiées, puis rappelle-moi de pousser le dépôt.`;
@@ -65,7 +67,7 @@ export function claudeDesktopAnalyzePrompt() {
 
 /** Prompt d'essayage virtuel photoréaliste (Gemini Plus / espace Hugging Face). */
 export function tryOnPrompt(items) {
-  const pieces = items.map((g, i) => `${i + 1}. ${g.nom} — ${g.categorie.toLowerCase()}, ${g.couleur_principale.toLowerCase()} (${g.code_hex}), ${g.matiere || 'matière non précisée'}, coupe ${String(g.coupe || '').toLowerCase()}`).join('\n');
+  const pieces = items.map((g, i) => `${i + 1}. ${g.nom} — ${(sousCategorieLabel(g) || categorieLabel(g.categorie)).toLowerCase()}, ${g.couleur_principale.toLowerCase()} (${g.code_hex}), ${g.matiere || 'matière non précisée'}, coupe ${String(g.coupe || '').toLowerCase()}`).join('\n');
   return `Image 1 : photo de référence de la personne. Image 2 : planche des vêtements détourés sur fond blanc.
 
 Habille la personne de l'image 1 avec EXACTEMENT les pièces de l'image 2 :

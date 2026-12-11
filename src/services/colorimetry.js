@@ -10,6 +10,7 @@
 // Compatibilité d'une couleur : écart perceptif CIEDE2000 avec la palette de la saison.
 // Tous les seuils sont dans SEUILS_COLORIMETRIE (traçables, modifiables).
 
+import { familleDe } from '../data/taxonomie.js';
 import { hexToRgb } from '../lib/color.js';
 
 // ------------------------------------------------------------------ conversions
@@ -258,8 +259,8 @@ export const STATUT_LABEL = { ideale: 'Idéale', compatible: 'Compatible', eloig
 /** Catégories portées près du visage : c'est là que la colorimétrie compte le plus. */
 export function nearFace(g) {
   if (!g) return false;
-  if (['Hauts', 'Vestes & Manteaux', 'Ensembles'].includes(g.categorie)) return true;
-  return g.categorie === 'Accessoires' && /echarpe|écharpe|bonnet|foulard|casquette/i.test(`${g.sous_categorie} ${g.nom}`);
+  if (['Hauts', 'Vestes & Manteaux', 'Ensembles'].includes(familleDe(g))) return true;
+  return familleDe(g) === 'Accessoires' && /echarpe|écharpe|bonnet|foulard|casquette|couvre_chef/i.test(`${g.sous_categorie} ${g.nom}`);
 }
 
 /** Résumé texte de la palette, pour les prompts IA (Gemini, Claude Desktop). */

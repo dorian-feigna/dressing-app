@@ -7,6 +7,7 @@
 //   3. sinon seuil par défaut de sa catégorie (SEUILS_DEFAUT).
 // Seuil 0 = ne passe jamais au sale (veste, chaussures…). « J'ai lancé une machine » remet le compteur à 0.
 
+import { familleDe } from '../data/taxonomie.js';
 import { formeDe } from '../data/formes.js';
 import { todayISO } from '../lib/format.js';
 
@@ -25,7 +26,7 @@ const MAILLE = new Set(['pull-rond', 'pull-v', 'pull-roule', 'pull-camionneur', 
 /** Groupe de lavage par défaut d'une pièce. */
 export function groupeLavage(g) {
   const t = `${g.sous_categorie || ''} ${g.nom || ''}`.toLowerCase();
-  switch (g.categorie) {
+  switch (familleDe(g)) {
     case 'Hauts': return MAILLE.has(formeDe(g)) ? 'maille' : 'haut-leger';
     case 'Bas': return /\bjeans?\b/.test(t) ? 'jean' : 'bas';
     case 'Ensembles': return /costume/.test(t) ? 'jamais' : 'robe';

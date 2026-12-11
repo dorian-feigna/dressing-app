@@ -10,9 +10,9 @@
 import { AIError, geminiGenerate, parseJsonLoose } from './gemini.js';
 import { compatGenerate } from './openaiCompat.js';
 import { blobToBase64, imageForAI } from '../lib/image.js';
-import { CATEGORIES, MOTIFS, SAISONS, SOUS_CATEGORIES, sanitizeGarment } from '../data/schema.js';
+import { MOTIFS, SAISONS, sanitizeGarment } from '../data/schema.js';
 import { formesDe } from '../data/formes.js';
-import { COUPES_STRUCT, FERMETURES, LONGUEURS_PIECE, OURLETS, POIGNETS, TYPES_COL } from '../data/details3d.js';
+import { taxonomieTexte } from '../data/taxonomie.js';
 
 export const RETRY_DELAYS = [1500, 4000, 9000];
 const RETRYABLE = (s) => s === 0 || s === 408 || s === 429 || s >= 500;
@@ -82,7 +82,22 @@ export async function imageInput(blob) {
   return { mime: blob.type || 'image/png', base64: await blobToBase64(blob) };
 }
 
-const ids = (list) => JSON.stringify(list.map((o) => o.value));
+/** Consigne commune : arborescence et règles de lecture de la structure d'un vêtement. */
+const CONSIGNE_STRUCTURE = `Structure du vêtement, en identifiants EXACTS de cette arborescence (aucun autre terme) :
+${taxonomieTexte()}
+Règles : épaule_tombante = couture d'épaule descendue sur le bras ; raglan = couture oblique du col à l'aisselle ;
+bord_cote = bande côtelée élastique ; poignet_droit = manche coupée nette sans bord ; bord_simple = ourlet replié cousu.
+Un T-shirt sans manches ou un débardeur : categorie "tshirts", sous_categorie "tshirt", manches.longueur "sans_manches".
+Ne lis aucun prix ni étiquette de prix.`;
+
+const CHAMPS_STRUCTURE = ['categorie', 'sous_categorie', 'type_col', 'manches', 'fermeture', 'coupe', 'longueur_buste', 'ourlet'];
+
+/** Réponse IA → patch validé limité aux champs autorisés. */
+function patchValide(data, allowed) {
+  const raw = Object.fromEntries(Object.entries(data || {}).filter(([k]) => allowed.includes(k)));
+  const clean = sanitizeGarment({ ...raw });
+  return Object.fromEntries(allowed.filter((k) => k in raw || (raw.categorie && CHAMPS_STRUCTURE.includes(k))).map((k) => [k, clean[k]]));
+}
 
 /**
  * Vision : fiche technique d'un vêtement → patch validé à fusionner dans la fiche.
@@ -93,34 +108,40 @@ const ids = (list) => JSON.stringify(list.map((o) => o.value));
  * @param blob photo brute (appareil photo, galerie) ou détourée : le fond est ignoré par la consigne
  */
 export async function analyzeGarment(settings, blob, { onStatus, signal } = {}) {
-  const sousCats = Object.entries(SOUS_CATEGORIES).map(([c, l]) => `${c} : ${l.join(', ')}`).join(' | ');
   const text = `Analyse le vêtement principal de cette photo (ignore le fond, le cintre, les mains et le porteur éventuel) et renvoie UNIQUEMENT un objet JSON avec ces clés :
 {
   "nom": "nom simple en français, 2 à 3 mots maximum (ex. « Blouson court », « Pull col rond »), sans couleur, marque ni public visé",
-  "categorie": un parmi ${JSON.stringify(CATEGORIES)},
-  "sous_categorie": suggestion parmi (${sousCats}) ou autre terme précis,
+  "categorie", "sous_categorie", "type_col", "manches", "fermeture", "coupe", "longueur_buste", "ourlet" : voir la structure ci-dessous,
   "couleur_principale": "nom de couleur en français (ex. Bleu marine, Écru, Camel)",
   "code_hex": "#RRGGBB de la couleur dominante du tissu, hors ombres et reflets",
   "sous_ton": "chaud" | "froid" | "neutre",
   "motif": un parmi ${JSON.stringify(MOTIFS)} ou autre terme précis,
   "matiere": "matière la plus probable (ex. Laine mérinos, Denim brut, Coton oxford)",
-  "coupe": un parmi ${ids(COUPES_STRUCT)},
-  "forme": forme de base la plus proche — si Hauts, un parmi ${JSON.stringify(formesDe('Hauts').map((f) => f.id))} ; si Bas, un parmi ${JSON.stringify(formesDe('Bas').map((f) => f.id))} ; sinon null,
-  "type_col": si Hauts ou Vestes & Manteaux, un parmi ${ids(TYPES_COL)}, sinon "",
-  "ourlet": si Hauts, Vestes & Manteaux ou Bas, un parmi ${ids(OURLETS)} (bord_cote = bande côtelée élastique, arrondi = pans de chemise), sinon "",
-  "fermeture": si Hauts ou Vestes & Manteaux, un parmi ${ids(FERMETURES)}, sinon "",
-  "longueur": si Hauts ou Vestes & Manteaux, un parmi ${ids(LONGUEURS_PIECE)}, sinon "",
-  "poignets": si manches longues, un parmi ${ids(POIGNETS)}, sinon "",
+  "forme": forme de base la plus proche — si pulls_sweats ou tshirts, un parmi ${JSON.stringify(formesDe('Hauts').map((f) => f.id))} ; si pantalons, un parmi ${JSON.stringify(formesDe('Bas').map((f) => f.id))} ; sinon null,
   "saisons": sous-ensemble de ${JSON.stringify(SAISONS)},
   "formalite": entier de 1 (sport) à 5 (cérémonie)
 }
-Si un attribut est incertain, donne l'hypothèse la plus probable : ne laisse aucun champ vide.`;
+${CONSIGNE_STRUCTURE}
+Si un attribut applicable est incertain, donne l'hypothèse la plus probable : ne laisse aucun champ applicable vide.`;
   const small = await imageForAI(blob, { maxSide: 512, quality: 0.75, type: 'image/jpeg' });
   const { data, provider, model } = await callAI(settings, { text, images: [await imageInput(small)], temperature: 0.2, onStatus, signal, fast: true });
-  const allowed = ['nom', 'categorie', 'sous_categorie', 'couleur_principale', 'code_hex', 'sous_ton', 'motif', 'matiere', 'coupe', 'forme', 'type_col', 'ourlet', 'fermeture', 'longueur', 'poignets', 'saisons', 'formalite'];
-  const raw = Object.fromEntries(Object.entries(data || {}).filter(([k]) => allowed.includes(k)));
-  const clean = sanitizeGarment({ ...raw });
-  return { patch: Object.fromEntries(allowed.filter((k) => k in raw).map((k) => [k, clean[k]])), provider, model };
+  const allowed = ['nom', 'couleur_principale', 'code_hex', 'sous_ton', 'motif', 'matiere', 'forme', 'saisons', 'formalite', ...CHAMPS_STRUCTURE];
+  return { patch: patchValide(data, allowed), provider, model };
+}
+
+/**
+ * Classification d'une pièce existante : seulement la catégorie, la sous-catégorie et la structure.
+ * Couleur, nom, matière, historique de port et image ne sont jamais modifiés.
+ * @param meta { nom, categorie, matiere, motif } — métadonnées de la fiche, transmises comme indices
+ */
+export async function classifyGarment(settings, blob, meta, { onStatus, signal } = {}) {
+  const text = `Classe la structure du vêtement de cette photo (ignore le fond). Indices de la fiche : ${JSON.stringify(meta)}.
+Renvoie UNIQUEMENT un objet JSON avec les clés "categorie", "sous_categorie", "type_col", "manches", "fermeture", "coupe", "longueur_buste", "ourlet".
+${CONSIGNE_STRUCTURE}
+Les champs non applicables à la catégorie valent null ; les champs applicables ne sont jamais vides (hypothèse la plus probable).`;
+  const small = await imageForAI(blob, { maxSide: 512, quality: 0.75, type: 'image/jpeg' });
+  const { data, provider, model } = await callAI(settings, { text, images: [await imageInput(small)], temperature: 0.1, onStatus, signal, fast: true });
+  return { patch: patchValide(data, CHAMPS_STRUCTURE), provider, model };
 }
 
 /** Styliste : renvoie { data: { tenues: [...] }, provider, model } (identifiants validés par l'appelant). */

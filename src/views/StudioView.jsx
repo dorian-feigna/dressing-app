@@ -1,6 +1,7 @@
 // Studio flat-lay : composition libre de planches (glisser-déposer, échelle, rotation, calques),
 // enregistrement dans tenues.json et export PNG. Liste des tenues enregistrées en dessous.
 
+import { categorieLabel } from '../data/taxonomie.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { CATEGORIES, OCCASIONS } from '../data/schema.js';
@@ -22,7 +23,7 @@ export function StudioView({ params, navigate }) {
   const [meta, setMeta] = useState(blank);
   const [layers, setLayers] = useState([]);
   const [selected, setSelected] = useState(null);
-  const [cat, setCat] = useState('Hauts');
+  const [cat, setCat] = useState('tshirts');
   const [filterSource, setFilterSource] = useState('');
   const [stage, setStage] = useState('planche'); // planche flat-lay | mannequin pixel art
 
@@ -92,7 +93,7 @@ export function StudioView({ params, navigate }) {
         {/* Bibliothèque de pièces */}
         <aside className="order-3 min-w-0 lg:order-1">
           <div className="dr-scroll-x -mx-1 mb-3 flex gap-2 px-1 lg:flex-wrap">
-            {CATEGORIES.map((c) => <Chip key={c} active={cat === c} onClick={() => setCat(c)}>{c}</Chip>)}
+            {CATEGORIES.map((c) => <Chip key={c} active={cat === c} onClick={() => setCat(c)}>{categorieLabel(c)}</Chip>)}
           </div>
           <div className="dr-scroll-x flex gap-2 lg:grid lg:max-h-[62vh] lg:grid-cols-2 lg:overflow-y-auto">
             {palette.map((g) => (

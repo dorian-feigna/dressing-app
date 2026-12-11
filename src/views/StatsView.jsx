@@ -1,5 +1,6 @@
 // Statistiques de style et de rentabilité (calculées à la volée depuis dressing.json).
 
+import { categorieLabel } from '../data/taxonomie.js';
 import { useMemo } from 'react';
 import { useDressing } from '../data/DressingStore.jsx';
 import { formatDateShort, formatEUR, formatNumber, formatPct } from '../lib/format.js';
@@ -62,7 +63,7 @@ export function StatsView() {
           <ul className="space-y-3">
             {s.parCategorie.map((c) => (
               <li key={c.categorie} className="grid grid-cols-[8.5rem_1fr_4.5rem] items-center gap-3 text-[13px]">
-                <span>{c.categorie}</span>
+                <span>{categorieLabel(c.categorie)}</span>
                 <span className="h-1.5 bg-bg"><span className="block h-1.5 bg-accent" style={{ width: `${(c.n / maxCat) * 100}%` }} /></span>
                 <span className="text-right tabular-nums text-muted">{c.n} · {formatPct(c.part)}</span>
               </li>

@@ -8,7 +8,7 @@ import { useDressing } from '../data/DressingStore.jsx';
 import { COUPES, FORMALITES, SAISONS, SOUS_TONS, sanitizeGarment } from '../data/schema.js';
 import { daysBetween, formatDateShort, formatEUR, formatNumber, todayISO } from '../lib/format.js';
 import { normalize, undertoneFromHex } from '../lib/color.js';
-import { FERMETURES, OURLETS, TYPES_COL, detailsDe, ourletBas } from '../data/details3d.js';
+import { FERMETURES, OURLETS, TYPES_COL, sousCategorieLabel, structureIncomplete } from '../data/taxonomie.js';
 import { analyzeGarment } from '../services/ai.js';
 import { processGarmentPhoto } from '../services/backgroundRemoval.js';
 import { isAIReady } from '../services/settings.js';
@@ -40,10 +40,10 @@ const SORTS = [
 ];
 
 const EMPTY_FILTERS = { couleur: '', saison: '', sous_ton: '', coupe: '', formalite: '', statut: 'actifs', lavage: '', type_col: '', ourlet: '', fermeture: '' };
-const HAUT_DU_CORPS = (g) => g.categorie === 'Hauts' || g.categorie === 'Vestes & Manteaux';
 
 export function WardrobeView({ navigate, params }) {
-  const { garments, settings, analysis, analyzePending } = useDressing();
+  const { garments, settings, analysis, analyzePending, classifyAll } = useDressing();
+  const [classifyCtl, setClassifyCtl] = useState(null); // AbortController de la classification en cours
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -62,6 +62,13 @@ export function WardrobeView({ navigate, params }) {
   }, [garments]);
 
   const pendingAnalysis = garments.filter((g) => g.a_analyser && !g.archive).length;
+  const aClasser = garments.filter(structureIncomplete).length;
+
+  async function classifier() {
+    const ctl = new AbortController();
+    setClassifyCtl(ctl);
+    try { await classifyAll({ signal: ctl.signal }); } finally { setClassifyCtl(null); }
+  }
 
   const list = useMemo(() => {
     const nq = normalize(q);
@@ -75,16 +82,13 @@ export function WardrobeView({ navigate, params }) {
       if (filters.sous_ton && g.sous_ton !== filters.sous_ton) return false;
       if (filters.coupe && g.coupe !== filters.coupe) return false;
       if (filters.formalite && String(g.formalite) !== filters.formalite) return false;
-      // Attributs structurels : valeur saisie ou déduite (détails effectifs, comme sur le mannequin)
-      if (filters.type_col && !(HAUT_DU_CORPS(g) && detailsDe(g).type_col === filters.type_col)) return false;
-      if (filters.fermeture && !(HAUT_DU_CORPS(g) && detailsDe(g).fermeture === filters.fermeture)) return false;
-      if (filters.ourlet) {
-        const o = HAUT_DU_CORPS(g) ? detailsDe(g).ourlet : g.categorie === 'Bas' ? ourletBas(g) : '';
-        if (o !== filters.ourlet) return false;
-      }
+      // Attributs structurels de la taxonomie (valeurs enregistrées)
+      if (filters.type_col && g.type_col !== filters.type_col) return false;
+      if (filters.fermeture && g.fermeture !== filters.fermeture) return false;
+      if (filters.ourlet && g.ourlet !== filters.ourlet) return false;
       if (filters.lavage === 'propres' && estAuSale(g)) return false;
       if (filters.lavage === 'sale' && !estAuSale(g)) return false;
-      if (nq && !normalize(`${g.nom} ${g.sous_categorie} ${g.couleur_principale} ${g.matiere} ${g.motif}`).includes(nq)) return false;
+      if (nq && !normalize(`${g.nom} ${sousCategorieLabel(g)} ${g.couleur_principale} ${g.matiere} ${g.motif}`).includes(nq)) return false;
       return true;
     });
     const idle = (g) => daysBetween(g.dernier_port || g.date_ajout || today, today);
@@ -124,6 +128,27 @@ export function WardrobeView({ navigate, params }) {
               : <>{pendingAnalysis} fiche(s) en attente d&apos;analyse IA</>}
           </span>
           {!analysis.running && isAIReady(settings) && <Button size="sm" variant="secondary" onClick={() => analyzePending()}>Analyser maintenant</Button>}
+        </div>
+      )}
+
+      {(aClasser > 0 || classifyCtl) && (
+        <div className="dr-card mb-6 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="flex items-center gap-2 text-[13px]">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-2 text-muted"><IconSparkle size={13} /></span>
+              {classifyCtl && analysis.running
+                ? <>Classification : {analysis.done}/{analysis.total}{analysis.message && <span className="text-muted"> · {analysis.message}</span>}</>
+                : <>{aClasser} pièce(s) sans structure complète (sous-catégorie, col, manches, fermeture, coupe, longueur, ourlet)</>}
+            </span>
+            {classifyCtl
+              ? <Button size="sm" variant="ghost" onClick={() => classifyCtl.abort()}>Arrêter</Button>
+              : <Button size="sm" variant="secondary" disabled={analysis.running} onClick={classifier}>Analyser et classifier le dressing</Button>}
+          </div>
+          {classifyCtl && analysis.total > 0 && (
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={analysis.total} aria-valuenow={analysis.done}>
+              <div className="h-full rounded-full bg-ink transition-[width] duration-500" style={{ width: `${(100 * analysis.done) / analysis.total}%` }} />
+            </div>
+          )}
         </div>
       )}
 
@@ -194,7 +219,7 @@ export function WardrobeView({ navigate, params }) {
             </div>
             <div className="mt-2.5 truncate text-[14px] font-medium leading-tight">{g.nom || 'Sans nom'}</div>
             <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted">
-              <Swatch hex={g.code_hex} size={8} /> <span className="truncate">{[g.sous_categorie, g.couleur_principale].filter(Boolean).join(' · ')}</span>
+              <Swatch hex={g.code_hex} size={8} /> <span className="truncate">{[sousCategorieLabel(g), g.couleur_principale].filter(Boolean).join(' · ')}</span>
             </div>
           </button>
         )} />

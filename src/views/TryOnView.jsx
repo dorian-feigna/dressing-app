@@ -15,11 +15,9 @@ import { useDressing } from '../data/DressingStore.jsx';
 import { idbDel, idbGet, idbSet } from '../data/idb.js';
 import { downloadBlob } from '../lib/image.js';
 import { tryOnPrompt } from '../services/prompts.js';
-import { evaluateOutfit } from '../services/stylingRules.js';
 import { BoardCanvas, autoLayout, exportBoard } from '../components/BoardCanvas.jsx';
 import { GarmentPicker } from '../components/GarmentPicker.jsx';
 import { GarmentImage } from '../components/GarmentImage.jsx';
-import { RuleBadges } from '../components/Outfit.jsx';
 import { Slider } from '../components/Slider.jsx';
 import { PixelMannequin } from '../components/PixelMannequin.jsx';
 import { StylistView } from './StylistView.jsx';
@@ -77,7 +75,6 @@ export function TryOnView({ params, navigate }) {
       {(mode === 'mannequin' || mode === 'pro') && (
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <Button variant="secondary" onClick={() => setPicker(true)}>Choisir les pièces ({pieces.length})</Button>
-          {pieces.length > 0 && <RuleBadges evaluation={evaluateOutfit(pieces, { colorimetrie: profil.colorimetrie })} />}
         </div>
       )}
 

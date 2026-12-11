@@ -39,4 +39,9 @@ describe('taxonomie', () => {
     expect(completerStructure({ ...pant, coupe: 'droite' }, { categorie: 'pantalons', coupe: 'large' }).coupe).toBe('droite');
     expect(sanitizeStructure({ categorie: 'vestes', coupe: 'barrel' }).coupe).toBe('ample_oversize');
   });
+  it('une pièce sans manches n\'attend ni emmanchure ni poignet', () => {
+    const base = { categorie: 'vestes', sous_categorie: 'doudoune', type_col: 'montant', fermeture: 'zip_integral', coupe: 'droite', longueur_buste: 'standard', ourlet: 'droit' };
+    expect(structureIncomplete({ ...base, manches: { longueur: 'sans_manches', emmanchure: '', poignet: '' } })).toBe(false);
+    expect(structureIncomplete({ ...base, manches: { longueur: 'longues', emmanchure: 'droite', poignet: '' } })).toBe(true);
+  });
 });

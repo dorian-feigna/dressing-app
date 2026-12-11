@@ -92,7 +92,9 @@ export function sanitizeStructure(g) {
 /** Vrai si la sous-catégorie ou un champ structurel applicable est vide : la pièce est à analyser. */
 export function structureIncomplete(g) {
   if (!g?.sous_categorie) return true;
-  return champsApplicables(g.categorie).some((k) => (k === 'manches' ? !g.manches?.longueur || !g.manches?.emmanchure || !g.manches?.poignet : !g[k]));
+  // Sans manches : ni emmanchure ni poignet à renseigner
+  const mancheVide = (m) => !m?.longueur || (m.longueur !== 'sans_manches' && (!m.emmanchure || !m.poignet));
+  return champsApplicables(g.categorie).some((k) => (k === 'manches' ? mancheVide(g.manches) : !g[k]));
 }
 
 /** Famille de l'ancien schéma (« Hauts », « Bas »…) : vocabulaire du moteur Pixel Art, des formes 3D et du styliste. */

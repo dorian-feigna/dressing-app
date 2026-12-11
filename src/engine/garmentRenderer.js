@@ -96,7 +96,7 @@ const vline = (map, L, i, j0, j1, lv) => { for (let j = j0; j <= j1; j++) set(ma
 const hline = (map, L, i0, i1, j, lv) => { for (let i = i0; i <= i1; i++) set(map, L, i, j, lv); };
 
 // ------------------------------------------------------------------ gabarits
-const EASE = { ajustee: 0, droite: 1, ample_oversize: 2, fuselee: 1, large: 2, barrel: 2 };
+
 const low = (g) => `${g.sous_categorie || ''} ${g.nom || ''}`.toLowerCase();
 
 /** Ligne du bas du buste selon la longueur (cellules). */
@@ -120,9 +120,9 @@ function sleeveEnd(map, g) {
   if (g.sous_categorie === 'pull_sans_manches') return null;
   switch (g.manches?.longueur) {
     case 'sans_manches': return null;
-    case 'courtes': return y.armpit + Math.round((y.elbow - y.armpit) * 0.6) + (g.manches?.emmanchure === 'epaule_tombante' ? 2 : 0);
-    case 'trois_quarts': return y.elbow + Math.round((y.wrist - y.elbow) * 0.55);
-    default: return y.wrist + (g.categorie === 'vestes' ? 1 : 0);
+    case 'courtes': return y.shoulder + Math.round((y.elbow - y.shoulder) * 0.45); // mi-biceps
+    case 'trois_quarts': return y.elbow + Math.round((y.wrist - y.elbow) * 0.5); // mi-avant-bras
+    default: return y.wrist; // longues : au poignet, mains visibles
   }
 }
 
@@ -141,85 +141,110 @@ function neckCut(col, dx, hw, view) {
 }
 
 /**
- * Manches en tubes réguliers, de l'aisselle à la fin de manche : axe = milieu du bras (lissé), largeur interpolée de
- * l'arrière-bras au poignet, sans suivre les creux et bosses du coude. Le tube couvre toujours la peau du bras.
- * @returns { [j]: [[a, b] gauche, [a, b] droite] }
+ * Marge d'un haut (cellules de la grille native) autour des épaules, du buste et de l'extérieur des bras, selon la
+ * coupe ; une grosse maille ou une doudoune est au moins ample. Dans chaque fourchette, le t-shirt prend la borne
+ * basse, le pull et la veste la borne haute : la couche du dessus recouvre exactement celle du dessous.
  */
-function sleeveTubes(map, ease, sEnd, courte) {
-  const y = map.y, out = {};
-  const seg = (j, side) => map.arms(j).find(([a, b]) => (side ? (a + b) / 2 > map.cx : (a + b) / 2 < map.cx));
-  for (const side of [0, 1]) {
-    const up = seg(y.armpit, side), wr = seg(y.wrist, side) || up;
-    if (!up) continue;
-    const wU = up[1] - up[0] + 1, wW = wr[1] - wr[0] + 1;
-    for (let j = y.armpit; j <= sEnd; j++) {
-      const near = [];
-      for (let d = -3; d <= 3; d++) { const s = seg(Math.min(j + d, y.handEnd), side); if (s) near.push((s[0] + s[1]) / 2); }
-      const s = seg(Math.min(j, y.handEnd), side) || wr;
-      const c = near.length ? near.reduce((u, v) => u + v, 0) / near.length : (s[0] + s[1]) / 2;
-      const t = Math.min(1, Math.max(0, (j - y.armpit) / Math.max(1, y.wrist - y.armpit)));
-      const h = courte ? wU / 2 + 1 : (wU / 2) * (1 - t) + (wW / 2 + 1) * t;
-      (out[j] ||= [null, null])[side] = [Math.min(s[0], Math.round(c - h)) - ease, Math.max(s[1], Math.round(c + h)) + ease];
+const MARGES = { ajustee: [1, 1], droite: [1, 2], fuselee: [1, 2], ample_oversize: [2, 3] };
+function margeHaut(g) {
+  const volumineux = g.sous_categorie === 'pull_grosse_maille' || g.sous_categorie === 'doudoune';
+  const [lo, hi] = MARGES[volumineux ? 'ample_oversize' : g.coupe] || MARGES.droite;
+  return g.categorie === 'tshirts' ? lo : hi;
+}
+
+/**
+ * Tracé d'un haut sous l'aisselle, ligne par ligne, à partir des mensurations du mannequin (map.mesures) :
+ *  • buste : bords du torse + marge ;
+ *  • manches : bords extérieur et intérieur du bras ; extérieur + marge, jamais au-delà de l'aplomb des mains ;
+ *  • vide entre bras et buste (fond transparent) : conservé sur toute sa hauteur. Si le vide mesure n cellules, la
+ *    manche prend au plus 1 cellule de ce côté (si n ≥ 3) et le flanc du buste le reste moins 1 : au moins une
+ *    cellule reste vide. Ce partage ne dépend que de n, donc toutes les couches s'emboîtent sans dépasser.
+ *  • là où le bras touche le buste (aisselle → début du vide), la manche s'arrête au trait du bras et le buste
+ *    commence juste après : couture d'une cellule, comme sur le mannequin.
+ * @returns { [j]: { body: [a, b], sleeves: [[a, b] | null, [a, b] | null] } }
+ */
+function topRows(map, m, mBras, sEnd, last, flare) {
+  const y = map.y, M = map.mesures, out = {};
+  const jt = (j) => Math.min(j, y.crotch - 1);
+  // Lissage du bord extérieur du bras : ligne courante et suivante (le bras s'élargit vers le bas), sans dépasser la marge
+  const env = (f, j, pick) => { const v = [0, 1].map((d) => f(j + d)).filter(Number.isFinite); return v.length ? pick(...v) : undefined; };
+  const handRows = [];
+  for (let j = y.wrist; j <= y.handEnd; j++) handRows.push(j);
+  const handL = Math.min(...handRows.map(M.leftArmOuterX).filter(Number.isFinite));
+  const handR = Math.max(...handRows.map(M.rightArmOuterX).filter(Number.isFinite));
+  for (let j = y.armpit; j <= last; j++) {
+    const tL = M.torsoLeftX(jt(j)), tR = M.torsoRightX(jt(j));
+    const row = { body: null, sleeves: [null, null] };
+    // Par côté : réserve de la manche dans le vide, et limite du flanc (une cellule vide au moins)
+    const flanc = [0, 1].map((s) => {
+      const inner = s ? M.rightArmInnerX(j) : M.leftArmInnerX(j);
+      const torse = s ? M.torsoRightX(jt(j)) : M.torsoLeftX(jt(j));
+      if (!Number.isFinite(inner)) return { inner: 0, limite: null }; // plus de bras sur cette ligne
+      const vide = s ? inner - torse - 1 : torse - inner - 1;
+      if (vide <= 0) return { inner: 0, limite: torse }; // bras contre le buste : le buste commence après le trait du bras
+      const reserve = vide >= 3 ? 1 : 0;
+      return { inner: reserve, limite: s ? inner - reserve - 2 : inner + reserve + 2 };
+    });
+    const e = m + flare(j);
+    row.body = [
+      flanc[0].limite == null ? tL - e : Math.max(tL - e, flanc[0].limite),
+      flanc[1].limite == null ? tR + e : Math.min(tR + e, flanc[1].limite),
+    ];
+    if (sEnd && j <= sEnd) {
+      const oL = env(M.leftArmOuterX, j, Math.min), iL = M.leftArmInnerX(j);
+      const oR = env(M.rightArmOuterX, j, Math.max), iR = M.rightArmInnerX(j);
+      if (Number.isFinite(oL) && Number.isFinite(iL)) row.sleeves[0] = [Math.max(handL, oL - mBras), iL + flanc[0].inner];
+      if (Number.isFinite(oR) && Number.isFinite(iR)) row.sleeves[1] = [iR - flanc[1].inner, Math.min(handR, oR + mBras)];
     }
+    out[j] = row;
   }
   return out;
 }
 
 /**
  * Haut, pull ou veste : buste + manches, encolure, ourlet, poignets, puis détails de col, de fermeture et de
- * sous-catégorie. Au-dessus de l'aisselle, épaules et manches forment une seule surface (aucune couture visible) ;
- * en dessous, la manche passe devant le buste avec son propre contour. Le buste tombe droit depuis la poitrine
- * (plus large aux hanches si besoin) ; une coupe ajustée suit la taille. Veste ouverte (Face) : centre dégagé.
+ * sous-catégorie. Au-dessus de l'aisselle, épaules et manches forment une seule surface qui suit la pente naturelle
+ * des épaules (ligne du corps + marge, une cellule de tissu posée sur la peau). Sous l'aisselle : topRows.
+ * Veste ouverte (Face) : centre dégagé.
  */
 function drawTop(map, view, g, opts) {
-  const L = layer(map), y = map.y, cx = map.cx;
-  const drop = g.manches?.emmanchure === 'epaule_tombante' || g.coupe === 'ample_oversize';
-  // Aisance (cellules) : coupe + ajustement manuel ; une veste se porte par-dessus (+1), une doudoune est gonflée (+1)
-  const ease = (EASE[g.coupe] ?? 1) + (opts.ampleur || 0) + (g.categorie === 'vestes' ? 1 : 0) + (g.sous_categorie === 'doudoune' ? 1 : 0);
+  const L = layer(map), y = map.y, cx = map.cx, M = map.mesures;
+  const m = Math.max(0, margeHaut(g) + (opts.ampleur || 0));
   const hem = hemY(map, g, opts) + (opts.longueur || 0);
   const sEnd = sleeveEnd(map, g);
   const col = g.type_col || 'rond';
-  const neckRun = map.rows[y.neck][0];
-  const hw = Math.round((neckRun[1] - neckRun[0]) / 2) + 1;
+  const hw = Math.round((M.neckRightX(y.neck) - M.neckLeftX(y.neck)) / 2) + 1;
   const top0 = ['montant', 'roule', 'mao'].includes(col) && view === 'face' ? y.neck + 2 : y.neckBase;
   const open = g.categorie === 'vestes' && opts.vesteOuverte && view === 'face';
   const flare = (j) => (j > y.hip ? Math.round((j - y.hip) * (g.sous_categorie === 'manteau_trench_parka' ? 0.18 : 0.08)) : 0);
   const sansManches = !sEnd;
-  const chest = map.torso(y.armpit);
+  const courte = Boolean(sEnd) && sEnd < y.elbow;
+  const mBras = courte ? 1 : m; // manche courte : ajustée autour du bras, sans évasement
+  const chest = [M.torsoLeftX(y.armpit), M.torsoRightX(y.armpit)];
   const chestHalf = (chest[1] - chest[0]) / 2;
-  const tubes = sansManches ? {} : sleeveTubes(map, ease + (drop ? 1 : 0), sEnd, sEnd < y.elbow);
+  const rowsBas = topRows(map, m, mBras, sEnd, Math.max(hem, sEnd || 0), flare);
   const span = (j) => { const r = map.rows[j]; return r.length ? [r[0][0], r[r.length - 1][1]] : null; };
-  const body = (j) => { // buste sous l'aisselle
-    const t = map.torso(Math.min(j, y.crotch - 1));
-    const e = ease + flare(j);
-    return g.coupe === 'ajustee' ? [t[0] - e, t[1] + e] : [Math.min(chest[0], t[0]) - e, Math.max(chest[1], t[1]) + e];
-  };
 
   paintRegion(map, L, (i, j) => {
     const dx = i - cx;
-    // Manches sous l'aisselle : devant le buste
-    if (tubes[j]) for (const side of [0, 1]) { const r = tubes[j][side]; if (r && i >= r[0] && i <= r[1]) return 2 + side; }
+    const R = rowsBas[j];
+    // Manches sous l'aisselle (devant le buste)
+    if (R) for (const side of [0, 1]) { const r = R.sleeves[side]; if (r && i >= r[0] && i <= r[1]) return 2 + side; }
     if (j < top0 || j > hem) return 0;
     if (j - y.neckBase < neckCut(col, dx, hw, view)) return 0;
     // Veste ouverte : les pans s'écartent de part et d'autre de l'axe (3 cellules au col, 6 à l'ourlet)
     if (open && Math.abs(dx) <= 3 + Math.round(((j - y.neckBase) / Math.max(1, hem - y.neckBase)) * 3)) return 0;
-    let inside0;
-    if (j < y.armpit) {
-      // Épaules : ligne du corps élargie de l'aisance, plus une cellule au-dessus de la peau (tissu posé sur l'épaule)
-      const r = span(j), r1 = span(j + 1);
-      const e = ease + (drop ? 1 : 0);
-      inside0 = (r && i >= r[0] - e && i <= r[1] + e) || (j >= y.neckBase - 1 && r1 && Math.abs(dx) > hw && i >= r1[0] - e && i <= r1[1] + e);
-      if (sansManches) { // emmanchure dégagée : l'épaule se resserre vers le cou
-        const lim = chestHalf + ease - Math.max(0, (y.armpit - j) * 0.45);
-        inside0 = inside0 && Math.abs(dx) <= Math.max(hw + 3, lim);
-      }
-    } else {
-      const b = body(j);
-      inside0 = i >= b[0] && i <= b[1];
+    if (j >= y.armpit) return R && i >= R.body[0] && i <= R.body[1] ? 1 : 0;
+    // Épaules : ligne du corps élargie de la marge, plus une cellule de tissu au-dessus de la peau (pente naturelle)
+    const r = span(j), r1 = span(j + 1);
+    const e = sansManches ? m : mBras;
+    let dedans = (r && i >= r[0] - e && i <= r[1] + e) || (j >= y.neckBase - 1 && r1 && Math.abs(dx) > hw && i >= r1[0] - e && i <= r1[1] + e);
+    if (sansManches) { // emmanchure dégagée : l'épaule se resserre vers le cou
+      const lim = chestHalf + m - Math.max(0, (y.armpit - j) * 0.45);
+      dedans = dedans && Math.abs(dx) <= Math.max(hw + 3, lim);
     }
-    if (!inside0) return 0;
-    if (j >= y.armpit) return 1;
-    return i < chest[0] - ease ? 2 : i > chest[1] + ease ? 3 : 1;
+    if (!dedans) return 0;
+    return i < chest[0] ? 2 : i > chest[1] ? 3 : 1;
   }, { motif: g.motif, seamFrom: y.armpit });
 
   const P = L.part, W = map.W;
@@ -229,21 +254,21 @@ function drawTop(map, view, g, opts) {
   if (g.ourlet === 'bord_cote' || g.sous_categorie === 'blouson_bomber') { hemRow(hem - 1, 1, 3); hemRow(hem - 2, 1, 3); }
   else hemRow(hem - 1, 1, 1);
   if (g.ourlet === 'fente_dos' && view === 'dos') for (let j = hem - 5; j <= hem; j++) { erase(map, L, Math.round(cx), j); set(map, L, Math.round(cx) - 1, j, 0); set(map, L, Math.round(cx) + 1, j, 0); }
-  // Poignets et pli du coude, sur les tubes des manches
-  if (sEnd && tubes[sEnd]) {
-    const cuff = g.manches?.poignet;
-    for (const r of tubes[sEnd]) {
+  // Fin de manche : bord-côte, poignet boutonné, revers propre (trois-quarts) ou ourlet simple ; pli du coude
+  if (sEnd && rowsBas[sEnd]) {
+    const cuff = g.manches?.longueur === 'trois_quarts' ? 'revers' : g.manches?.poignet;
+    for (const r of rowsBas[sEnd].sleeves) {
       if (!r) continue;
       for (let i = r[0] + 1; i < r[1]; i++) {
         if (cuff === 'bord_cote') { set(map, L, i, sEnd - 1, i % 2 ? 1 : 3); set(map, L, i, sEnd - 2, i % 2 ? 1 : 3); }
-        else if (cuff === 'poignet_boutonne') { set(map, L, i, sEnd - 1, 3); set(map, L, i, sEnd - 2, 3); set(map, L, i, sEnd - 3, 1); }
+        else if (cuff === 'poignet_boutonne' || cuff === 'revers') { set(map, L, i, sEnd - 1, 3); set(map, L, i, sEnd - 2, 3); set(map, L, i, sEnd - 3, 1); }
         else set(map, L, i, sEnd - 1, 1);
       }
       if (cuff === 'poignet_boutonne' && view === 'face') set(map, L, Math.round((r[0] + r[1]) / 2), sEnd - 2, 4);
     }
-    if (sEnd > y.elbow + 4) for (const r of tubes[y.elbow] || []) { // pli du coude, côté intérieur
+    if (sEnd > y.elbow + 4) for (const r of rowsBas[y.elbow]?.sleeves || []) { // pli du coude, côté intérieur
       if (!r) continue;
-      const inner = (r[0] + r[1]) / 2 < cx ? r[1] - 2 : r[0] + 2, dir = (r[0] + r[1]) / 2 < cx ? -1 : 1;
+      const gauche = (r[0] + r[1]) / 2 < cx, inner = gauche ? r[1] - 2 : r[0] + 2, dir = gauche ? -1 : 1;
       set(map, L, inner, y.elbow, 1); set(map, L, inner + dir, y.elbow, 1); set(map, L, inner, y.elbow + 1, 1);
     }
   }
@@ -656,7 +681,7 @@ function layerOf(map, view, g, opts) {
 /** Cartes du corps des deux vues ; les repères verticaux de la Face servent aussi au Dos. */
 export function bodyMaps(m) {
   if (!m.bodyMaps) {
-    const face = buildBodyMap(m.face), dos = buildBodyMap(m.dos);
+    const face = buildBodyMap(m.face), dos = buildBodyMap(m.dos, face.y);
     dos.y = face.y;
     m.bodyMaps = { face, dos };
   }

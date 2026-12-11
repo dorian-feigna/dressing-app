@@ -47,6 +47,25 @@ describe('carte du corps', () => {
     expect(maps.dos.y).toBe(maps.face.y);
     expect(maps.face.grid.px).toBeGreaterThan(5.5); expect(maps.face.grid.px).toBeLessThan(6.2);
   });
+  it('grille recalée sur les bords des pixels du mannequin, Face et Dos (pas de décalage sous-pixel)', () => {
+    // Part des transitions nettes de l'illustration situées exactement sur un bord de cellule : ≈ 0,17 au hasard
+    for (const view of ['face', 'dos']) {
+      expect(maps[view].grid.alignX).toBeGreaterThan(0.38);
+      expect(maps[view].grid.alignY).toBeGreaterThan(0.38);
+    }
+  });
+  it('mensurations : aisselle sous l’épaule, bras de part et d’autre du buste, même aisselle Face / Dos', () => {
+    for (const view of ['face', 'dos']) {
+      const M = maps[view].mesures, y = maps.face.y;
+      expect(M.armpitY).toBe(maps.face.mesures.armpitY);
+      expect(M.armpitY > M.shoulderY && M.armpitY < y.chest).toBe(true);
+      expect(M.shoulderLeftX < M.neckLeftX(y.neck) && M.shoulderRightX > M.neckRightX(y.neck)).toBe(true);
+      for (let j = M.armpitY; j <= M.wristY; j++) {
+        expect(M.leftArmOuterX(j) <= M.leftArmInnerX(j) && M.leftArmInnerX(j) < M.torsoLeftX(j)).toBe(true);
+        expect(M.torsoRightX(j) < M.rightArmInnerX(j) && M.rightArmInnerX(j) <= M.rightArmOuterX(j)).toBe(true);
+      }
+    }
+  });
 });
 
 describe('habillage', () => {
@@ -114,5 +133,59 @@ describe('habillage', () => {
     };
     expect(largeur('barrel', map.y.knee)).toBeGreaterThan(largeur('barrel', map.y.ankle) + 3);
     expect(largeur('large', map.y.ankle)).toBeGreaterThan(largeur('ajustee', map.y.ankle) + 6);
+  });
+
+  describe('hauts ajustés sur la carrure', () => {
+    const PULL = (coupe, sous_categorie = 'pull_maille_fine') => g({ categorie: 'pulls_sweats', sous_categorie, type_col: 'rond', coupe,
+      manches: { longueur: 'longues', emmanchure: 'droite', poignet: 'bord_cote' }, fermeture: 'ferme_enfilable', longueur_buste: 'standard', ourlet: 'bord_cote' });
+    const MANTEAU = g({ ...BLAZER, id: 'manteau', sous_categorie: 'manteau_trench_parka', coupe: 'ample_oversize', longueur_buste: 'mi_longue_longue' });
+    const modifiee = (out, base, map, i, j) => { const r = cellRect(map.grid, i, j); return px(out, r.x0 + 1, r.y0 + 1).join() !== px(base, r.x0 + 1, r.y0 + 1).join(); };
+    const transparente = (out, map, i, j) => { const r = cellRect(map.grid, i, j); return px(out, (r.x0 + r.x1) >> 1, (r.y0 + r.y1) >> 1)[3] < 128; }; // centre de la cellule, comme le masque
+
+    it('marge des épaules et des manches limitée selon la coupe (1 / 2 / 3 cellules)', () => {
+      for (const [coupe, marge, sc] of [['ajustee', 1], ['droite', 2], ['ample_oversize', 3], ['droite', 3, 'pull_grosse_maille']]) {
+        for (const view of ['face', 'dos']) {
+          const map = maps[view], base = mannequinView(m, view, {});
+          const out = dressView(base, map, view, [PULL(coupe, sc)]);
+          for (let j = map.y.neckBase; j <= map.y.wrist; j++) {
+            const corps = [map.rows[j], map.rows[j + 1]].flat();
+            const gauche = Math.min(...corps.map((r) => r[0])), droite = Math.max(...corps.map((r) => r[1]));
+            let a = null, b = null;
+            for (let i = 0; i < map.W; i++) if (modifiee(out, base, map, i, j)) { a ??= i; b = i; }
+            if (a == null) continue;
+            expect(gauche - a).toBeLessThanOrEqual(marge);
+            expect(b - droite).toBeLessThanOrEqual(marge);
+          }
+        }
+      }
+    });
+    it('le vide entre bras et buste reste transparent sous l’aisselle (Face et Dos)', () => {
+      for (const view of ['face', 'dos']) {
+        const map = maps[view], M = map.mesures, base = mannequinView(m, view, {});
+        const out = dressView(base, map, view, [TSHIRT, PULL('ample_oversize', 'pull_grosse_maille'), MANTEAU]);
+        let lignes = 0;
+        for (let j = M.armpitY; j <= map.y.handEnd; j++) {
+          for (const [debut, fin] of [[M.leftArmInnerX(j) + 1, M.torsoLeftX(j) - 1], [M.torsoRightX(j) + 1, M.rightArmInnerX(j) - 1]]) {
+            if (!(fin >= debut)) continue; // bras contre le buste sur cette ligne
+            let vide = false;
+            for (let i = debut; i <= fin; i++) vide ||= transparente(out, map, i, j);
+            expect(vide).toBe(true);
+            lignes++;
+          }
+        }
+        expect(lignes).toBeGreaterThan(40);
+      }
+    });
+    it('longueurs de manches : longues au poignet (mains visibles), courtes à mi-biceps', () => {
+      const map = maps.face, M = map.mesures, y = map.y, base = mannequinView(m, 'face', {});
+      const milieu = (j) => Math.round((M.leftArmOuterX(j) + M.leftArmInnerX(j)) / 2);
+      const longue = dressView(base, map, 'face', [PULL('droite')]);
+      expect(modifiee(longue, base, map, milieu(M.wristY), M.wristY)).toBe(true);
+      for (let j = M.wristY + 1; j <= y.handEnd; j++) expect(modifiee(longue, base, map, milieu(j), j)).toBe(false);
+      const courte = dressView(base, map, 'face', [TSHIRT]);
+      const fin = M.shoulderY + Math.round((y.elbow - M.shoulderY) * 0.45);
+      expect(modifiee(courte, base, map, M.leftArmOuterX(fin) + 1, fin)).toBe(true);
+      expect(modifiee(courte, base, map, M.leftArmOuterX(fin + 1) + 1, fin + 1)).toBe(false);
+    });
   });
 });

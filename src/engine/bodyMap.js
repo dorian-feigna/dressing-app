@@ -159,8 +159,11 @@ export function buildBodyMap(sprite) {
   // Dessus du pied : première ligne sous la cheville où la jambe s'élargit nettement
   let foot = ankle;
   while (foot < sole && legW(foot) <= legW(ankle) + 1) foot++;
+  // Aisselle : première ligne sous les épaules où les bras se détachent du buste (3 segments)
+  let armpit = shoulder + 1;
+  while (armpit < crotch && rows[armpit].length < 3) armpit++;
   const y = {
-    top, neck, neckBase, shoulder, crotch, sole, knee, ankle, foot, wrist, handEnd,
+    top, neck, neckBase, shoulder, armpit, crotch, sole, knee, ankle, foot, wrist, handEnd,
     forehead: top + Math.round((neck - top) * 0.32),
     eyes: top + Math.round((neck - top) * 0.6),
     chest: shoulder + Math.round((crotch - shoulder) * 0.25),

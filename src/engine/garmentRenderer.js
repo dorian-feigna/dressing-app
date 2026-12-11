@@ -45,28 +45,31 @@ function layer(map) {
 }
 const inside = (map, i, j) => i >= 0 && j >= 0 && i < map.W && j < map.H;
 
-/** Remplit une région (prédicat cellule → partie ou 0), puis ombre, lumière et contour. */
-function paintRegion(map, L, test, { motif = 'Uni', shade = true } = {}) {
+/**
+ * Remplit une région (prédicat cellule → partie ou 0), puis contour, lumière et ombre.
+ * Parties : 1 corps, 2 / 3 manches ou jambes gauche / droite. Deux parties ne sont séparées par un contour qu'à partir
+ * de la ligne seamFrom (aisselle pour un haut, entrejambe pour un pantalon) et seulement côte à côte : au-dessus,
+ * manches et épaules forment une seule surface, sans couture visible. Le contour est porté par la partie de numéro le
+ * plus élevé (manche, jambe), pour un trait d'une seule cellule.
+ */
+function paintRegion(map, L, test, { motif = 'Uni', shade = true, seamFrom = 0 } = {}) {
   const { W, H } = map;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const p = test(i, j);
     if (p) { L.part[j * W + i] = p; L.lv[j * W + i] = 2; }
   }
   const at = (i, j) => (inside(map, i, j) ? L.part[j * W + i] : 0);
+  const same = (i, j, p) => { const q = at(i, j); return q !== 0 && (q === p || j < seamFrom); }; // même surface
+  const wall = (i, j, p) => { const q = at(i, j); return !q || (q < p && j >= seamFrom); }; // contour côté p
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const k = j * W + i, p = L.part[k];
     if (!p) continue;
-    // Contour : bord de la région ou couture entre deux parties (manche / corps)
-    if (at(i - 1, j) !== p || at(i + 1, j) !== p || at(i, j - 1) !== p || at(i, j + 1) !== p) {
-      const sameRegion = at(i - 1, j) && at(i + 1, j) && at(i, j - 1) && at(i, j + 1);
-      L.lv[k] = sameRegion ? 1 : 0; // couture intérieure : ombre ; bord extérieur : contour
-      continue;
-    }
+    if (wall(i - 1, j, p) || wall(i + 1, j, p) || !at(i, j - 1) || !at(i, j + 1)) { L.lv[k] = 0; continue; }
     let lv = 2;
     if (shade) {
-      // Volume : lumière côté gauche, ombre côté droit et sous les emmanchures (2 cellules depuis le bord)
-      if (at(i - 2, j) !== p) lv = 3;
-      else if (at(i + 2, j) !== p || at(i + 3, j) !== p) lv = 1;
+      // Volume : 1 cellule de lumière le long du bord gauche, 2 cellules d'ombre le long du bord droit
+      if (!same(i - 2, j, p)) lv = 3;
+      else if (!same(i + 2, j, p) || !same(i + 3, j, p)) lv = 1;
     }
     lv += motifTone(motif, i, j);
     L.lv[k] = Math.max(1, Math.min(5, lv === 4 ? 3 : lv));
@@ -93,7 +96,7 @@ const vline = (map, L, i, j0, j1, lv) => { for (let j = j0; j <= j1; j++) set(ma
 const hline = (map, L, i0, i1, j, lv) => { for (let i = i0; i <= i1; i++) set(map, L, i, j, lv); };
 
 // ------------------------------------------------------------------ gabarits
-const EASE = { ajustee: 0, droite: 1, ample_oversize: 2, fuselee: 1 };
+const EASE = { ajustee: 0, droite: 1, ample_oversize: 2, fuselee: 1, large: 2, barrel: 2 };
 const low = (g) => `${g.sous_categorie || ''} ${g.nom || ''}`.toLowerCase();
 
 /** Ligne du bas du buste selon la longueur (cellules). */
@@ -117,7 +120,7 @@ function sleeveEnd(map, g) {
   if (g.sous_categorie === 'pull_sans_manches') return null;
   switch (g.manches?.longueur) {
     case 'sans_manches': return null;
-    case 'courtes': return y.shoulder + Math.round((y.elbow - y.shoulder) * 0.62);
+    case 'courtes': return y.armpit + Math.round((y.elbow - y.armpit) * 0.6) + (g.manches?.emmanchure === 'epaule_tombante' ? 2 : 0);
     case 'trois_quarts': return y.elbow + Math.round((y.wrist - y.elbow) * 0.55);
     default: return y.wrist + (g.categorie === 'vestes' ? 1 : 0);
   }
@@ -138,11 +141,39 @@ function neckCut(col, dx, hw, view) {
 }
 
 /**
+ * Manches en tubes réguliers, de l'aisselle à la fin de manche : axe = milieu du bras (lissé), largeur interpolée de
+ * l'arrière-bras au poignet, sans suivre les creux et bosses du coude. Le tube couvre toujours la peau du bras.
+ * @returns { [j]: [[a, b] gauche, [a, b] droite] }
+ */
+function sleeveTubes(map, ease, sEnd, courte) {
+  const y = map.y, out = {};
+  const seg = (j, side) => map.arms(j).find(([a, b]) => (side ? (a + b) / 2 > map.cx : (a + b) / 2 < map.cx));
+  for (const side of [0, 1]) {
+    const up = seg(y.armpit, side), wr = seg(y.wrist, side) || up;
+    if (!up) continue;
+    const wU = up[1] - up[0] + 1, wW = wr[1] - wr[0] + 1;
+    for (let j = y.armpit; j <= sEnd; j++) {
+      const near = [];
+      for (let d = -3; d <= 3; d++) { const s = seg(Math.min(j + d, y.handEnd), side); if (s) near.push((s[0] + s[1]) / 2); }
+      const s = seg(Math.min(j, y.handEnd), side) || wr;
+      const c = near.length ? near.reduce((u, v) => u + v, 0) / near.length : (s[0] + s[1]) / 2;
+      const t = Math.min(1, Math.max(0, (j - y.armpit) / Math.max(1, y.wrist - y.armpit)));
+      const h = courte ? wU / 2 + 1 : (wU / 2) * (1 - t) + (wW / 2 + 1) * t;
+      (out[j] ||= [null, null])[side] = [Math.min(s[0], Math.round(c - h)) - ease, Math.max(s[1], Math.round(c + h)) + ease];
+    }
+  }
+  return out;
+}
+
+/**
  * Haut, pull ou veste : buste + manches, encolure, ourlet, poignets, puis détails de col, de fermeture et de
- * sous-catégorie. Pour une veste ouverte (Face), le centre est dégagé et les pans s'écartent.
+ * sous-catégorie. Au-dessus de l'aisselle, épaules et manches forment une seule surface (aucune couture visible) ;
+ * en dessous, la manche passe devant le buste avec son propre contour. Le buste tombe droit depuis la poitrine
+ * (plus large aux hanches si besoin) ; une coupe ajustée suit la taille. Veste ouverte (Face) : centre dégagé.
  */
 function drawTop(map, view, g, opts) {
   const L = layer(map), y = map.y, cx = map.cx;
+  const drop = g.manches?.emmanchure === 'epaule_tombante' || g.coupe === 'ample_oversize';
   // Aisance (cellules) : coupe + ajustement manuel ; une veste se porte par-dessus (+1), une doudoune est gonflée (+1)
   const ease = (EASE[g.coupe] ?? 1) + (opts.ampleur || 0) + (g.categorie === 'vestes' ? 1 : 0) + (g.sous_categorie === 'doudoune' ? 1 : 0);
   const hem = hemY(map, g, opts) + (opts.longueur || 0);
@@ -153,37 +184,43 @@ function drawTop(map, view, g, opts) {
   const top0 = ['montant', 'roule', 'mao'].includes(col) && view === 'face' ? y.neck + 2 : y.neckBase;
   const open = g.categorie === 'vestes' && opts.vesteOuverte && view === 'face';
   const flare = (j) => (j > y.hip ? Math.round((j - y.hip) * (g.sous_categorie === 'manteau_trench_parka' ? 0.18 : 0.08)) : 0);
-  const raglan = g.manches?.emmanchure === 'raglan', drop = g.manches?.emmanchure === 'epaule_tombante';
   const sansManches = !sEnd;
+  const chest = map.torso(y.armpit);
+  const chestHalf = (chest[1] - chest[0]) / 2;
+  const tubes = sansManches ? {} : sleeveTubes(map, ease + (drop ? 1 : 0), sEnd, sEnd < y.elbow);
+  const span = (j) => { const r = map.rows[j]; return r.length ? [r[0][0], r[r.length - 1][1]] : null; };
+  const body = (j) => { // buste sous l'aisselle
+    const t = map.torso(Math.min(j, y.crotch - 1));
+    const e = ease + flare(j);
+    return g.coupe === 'ajustee' ? [t[0] - e, t[1] + e] : [Math.min(chest[0], t[0]) - e, Math.max(chest[1], t[1]) + e];
+  };
 
   paintRegion(map, L, (i, j) => {
-    if (j < top0 || j > hem) return 0;
     const dx = i - cx;
+    // Manches sous l'aisselle : devant le buste
+    if (tubes[j]) for (const side of [0, 1]) { const r = tubes[j][side]; if (r && i >= r[0] && i <= r[1]) return 2 + side; }
+    if (j < top0 || j > hem) return 0;
     if (j - y.neckBase < neckCut(col, dx, hw, view)) return 0;
-    // Buste
-    const t = map.torso(Math.min(j, y.crotch - 1));
-    if (!t) return 0;
-    const e = ease + flare(j) - (g.coupe === 'fuselee' ? Math.round((j - y.waist) / 10) * (j > y.waist ? 1 : 0) : 0);
-    const inBody = j < y.shoulder ? map.mask[j * map.W + i] === 1 && Math.abs(dx) <= (t[1] - t[0]) / 2 + (sansManches ? 0 : 6) + e
-      : i >= t[0] - e && i <= t[1] + e;
-    // Haut des épaules : une cellule d'aisance au-dessus de la peau
-    const onShoulder = j < y.shoulder && j >= y.neckBase - 1 && map.mask[(j + 1) * map.W + i] === 1 && Math.abs(dx) > hw && Math.abs(dx) <= (t[1] - t[0]) / 2 + 8 + e;
-    if (sansManches && j < y.shoulder + 6 && Math.abs(dx) > (t[1] - t[0]) / 2 - 1) return 0; // emmanchure dégagée
-    if (inBody || (!sansManches && onShoulder)) {
-      // Veste ouverte : les pans s'écartent de part et d'autre de l'axe (3 cellules au col, 6 à l'ourlet)
-      if (open && Math.abs(dx) <= 3 + Math.round(((j - y.neckBase) / Math.max(1, hem - y.neckBase)) * 3)) return 0;
-      // Raglan : la manche remonte en diagonale jusqu'au col
-      if (!sansManches && raglan && j < y.shoulder + 8 && Math.abs(dx) > hw + (j - y.neckBase) * 0.9) return 2;
-      if (!sansManches && drop && j >= y.shoulder - 2 && Math.abs(dx) > (t[1] - t[0]) / 2 - 1 && j < y.shoulder + 10) return 2;
-      return 1;
+    // Veste ouverte : les pans s'écartent de part et d'autre de l'axe (3 cellules au col, 6 à l'ourlet)
+    if (open && Math.abs(dx) <= 3 + Math.round(((j - y.neckBase) / Math.max(1, hem - y.neckBase)) * 3)) return 0;
+    let inside0;
+    if (j < y.armpit) {
+      // Épaules : ligne du corps élargie de l'aisance, plus une cellule au-dessus de la peau (tissu posé sur l'épaule)
+      const r = span(j), r1 = span(j + 1);
+      const e = ease + (drop ? 1 : 0);
+      inside0 = (r && i >= r[0] - e && i <= r[1] + e) || (j >= y.neckBase - 1 && r1 && Math.abs(dx) > hw && i >= r1[0] - e && i <= r1[1] + e);
+      if (sansManches) { // emmanchure dégagée : l'épaule se resserre vers le cou
+        const lim = chestHalf + ease - Math.max(0, (y.armpit - j) * 0.45);
+        inside0 = inside0 && Math.abs(dx) <= Math.max(hw + 3, lim);
+      }
+    } else {
+      const b = body(j);
+      inside0 = i >= b[0] && i <= b[1];
     }
-    // Manches
-    if (!sansManches && j >= y.shoulder - 2 && j <= sEnd) {
-      const arms = map.arms(Math.max(j, y.shoulder));
-      for (const [a, b] of arms) if (i >= a - ease && i <= b + ease) return 2;
-    }
-    return 0;
-  }, { motif: g.motif });
+    if (!inside0) return 0;
+    if (j >= y.armpit) return 1;
+    return i < chest[0] - ease ? 2 : i > chest[1] + ease ? 3 : 1;
+  }, { motif: g.motif, seamFrom: y.armpit });
 
   const P = L.part, W = map.W;
   const has = (i, j) => inside(map, i, j) && P[j * W + i];
@@ -192,20 +229,26 @@ function drawTop(map, view, g, opts) {
   if (g.ourlet === 'bord_cote' || g.sous_categorie === 'blouson_bomber') { hemRow(hem - 1, 1, 3); hemRow(hem - 2, 1, 3); }
   else hemRow(hem - 1, 1, 1);
   if (g.ourlet === 'fente_dos' && view === 'dos') for (let j = hem - 5; j <= hem; j++) { erase(map, L, Math.round(cx), j); set(map, L, Math.round(cx) - 1, j, 0); set(map, L, Math.round(cx) + 1, j, 0); }
-  // Poignets
-  if (sEnd) {
+  // Poignets et pli du coude, sur les tubes des manches
+  if (sEnd && tubes[sEnd]) {
     const cuff = g.manches?.poignet;
-    for (const [a, b] of map.arms(sEnd)) {
-      for (let i = a - ease; i <= b + ease; i++) {
+    for (const r of tubes[sEnd]) {
+      if (!r) continue;
+      for (let i = r[0] + 1; i < r[1]; i++) {
         if (cuff === 'bord_cote') { set(map, L, i, sEnd - 1, i % 2 ? 1 : 3); set(map, L, i, sEnd - 2, i % 2 ? 1 : 3); }
-        else if (cuff === 'poignet_boutonne') { set(map, L, i, sEnd - 1, 3); set(map, L, i, sEnd - 2, 3); }
+        else if (cuff === 'poignet_boutonne') { set(map, L, i, sEnd - 1, 3); set(map, L, i, sEnd - 2, 3); set(map, L, i, sEnd - 3, 1); }
         else set(map, L, i, sEnd - 1, 1);
       }
-      if (cuff === 'poignet_boutonne' && view === 'face') set(map, L, Math.round((a + b) / 2), sEnd - 1, 4);
+      if (cuff === 'poignet_boutonne' && view === 'face') set(map, L, Math.round((r[0] + r[1]) / 2), sEnd - 2, 4);
+    }
+    if (sEnd > y.elbow + 4) for (const r of tubes[y.elbow] || []) { // pli du coude, côté intérieur
+      if (!r) continue;
+      const inner = (r[0] + r[1]) / 2 < cx ? r[1] - 2 : r[0] + 2, dir = (r[0] + r[1]) / 2 < cx ? -1 : 1;
+      set(map, L, inner, y.elbow, 1); set(map, L, inner + dir, y.elbow, 1); set(map, L, inner, y.elbow + 1, 1);
     }
   }
   // Emmanchures d'un sans-manches : bord-côte
-  if (sansManches) for (let j = y.neckBase; j < y.shoulder + 8; j++) for (let i = 0; i < W; i++) if (has(i, j) && (!has(i - 1, j) || !has(i + 1, j)) && j > y.neckBase + 1) set(map, L, i, j, 1);
+  if (sansManches) for (let j = y.neckBase; j < y.armpit + 2; j++) for (let i = 0; i < W; i++) if (has(i, j) && (!has(i - 1, j) || !has(i + 1, j)) && j > y.neckBase + 1) set(map, L, i, j, 1);
 
   // ---- Col (face et dos)
   const c = Math.round(cx);
@@ -335,87 +378,199 @@ function drawSubDetails(map, L, view, g, c, hem, hw, open) {
   if (view === 'dos' && sc === 'manteau_trench_parka' && g.ourlet !== 'fente_dos') for (let j = hem - 6; j <= hem; j++) set(map, L, c, j, 0);
 }
 
-/** Pantalon, jean, cargo, jogging, short : ceinture, jambes, braguette, poches, ourlet. */
+/**
+ * Demi-largeur d'une jambe de pantalon (cellules) selon la coupe, t = 0 à l'entrejambe, 1 à l'ourlet.
+ * hT : cuisse (aisance comprise) · hK : genou · hA : cheville (demi-largeurs du corps).
+ *  ajustee : se resserre jusqu'à la cheville · fuselee : ample en haut, très resserrée en bas ·
+ *  droite : tombe droit sous le genou · ample_oversize : droite et plus large ·
+ *  large : largeur de la cuisse jusqu'au sol, légèrement évasée · barrel : arrondie, la plus large au genou, resserrée à l'ourlet.
+ */
+function legHalf(coupe, t, hT, hK, hA) {
+  const lerp = (a, b, u) => a + (b - a) * Math.min(1, Math.max(0, u));
+  switch (coupe) {
+    case 'ajustee': return lerp(hT, hA + 1.5, t);
+    case 'fuselee': return lerp(hT + 0.5, hA + 1, Math.pow(t, 0.75));
+    case 'ample_oversize': return lerp(hT + 1, hK + 4.5, t / 0.45);
+    case 'large': return lerp(hT + 1, hT + 2, t);
+    case 'barrel': return lerp(hT, hA + 3, t) + 4 * Math.sin(Math.PI * Math.min(1, t / 0.95));
+    default: return lerp(hT, hK + 2.5, t / 0.45); // droite
+  }
+}
+
+/**
+ * Pantalon, jean, cargo, jogging, short : bassin, deux jambes tracées en tubes selon la coupe (axe = milieu de la
+ * jambe du mannequin, lissé), ceinture, braguette, poches, plis et ourlet. Les jambes ne suivent pas le galbe du
+ * mollet : elles tombent comme un tissu. L'ourlet d'un pantalon long recouvre le haut de la chaussure.
+ */
 function drawBottom(map, view, g, opts) {
-  const L = layer(map), y = map.y, cx = map.cx, sc = g.sous_categorie;
-  const ease = (EASE[g.coupe] ?? 1) + (opts.ampleur || 0) + (sc === 'jogging' || sc === 'cargo' ? 1 : 0);
+  const L = layer(map), y = map.y, cx = map.cx, sc = g.sous_categorie, txt = low(g);
+  const coupe = g.coupe || (sc === 'jogging' ? 'fuselee' : 'droite');
+  const wide = ['large', 'barrel', 'ample_oversize'].includes(coupe);
+  const eHip = (coupe === 'ajustee' ? 0 : 1) + (wide || sc === 'jogging' || sc === 'cargo' ? 1 : 0) + (opts.ampleur || 0);
   const top = y.waist + 3;
-  let hem = sc === 'short_bermuda' ? y.knee - 3 : sc === 'jogging' ? y.ankle + 1 : y.ankle + 3;
+  const court = /7\/8|cropped|court/.test(txt);
+  let hem = sc === 'short_bermuda' ? (/bermuda|baggy/.test(txt) ? y.knee + 2 : y.knee - 3)
+    : sc === 'jogging' && coupe !== 'large' ? y.ankle + 3
+    : court ? y.ankle - 1
+    : coupe === 'ajustee' || coupe === 'barrel' ? y.foot : wide ? y.foot + 3 : y.foot + 1;
   hem += opts.longueur || 0;
-  const hipT = map.torso(y.crotch - 1);
+  const hip = map.torso(y.crotch - 1);
+  const side = (j, s) => map.legs(Math.min(j, y.ankle)).find(([a, b]) => (s ? (a + b) / 2 > cx : (a + b) / 2 < cx));
+  const legs = [0, 1].map((s) => {
+    const thigh = side(y.crotch, s), knee = side(y.knee, s), ankle = side(y.ankle, s);
+    const hT = ((s ? hip[1] + eHip - cx : cx - (hip[0] - eHip)) - 1) / 2; // de la hanche au milieu, moins la couture
+    const hK = (knee[1] - knee[0] + 1) / 2, hA = (ankle[1] - ankle[0] + 1) / 2;
+    const rows = {};
+    for (let j = y.crotch; j <= hem; j++) {
+      const near = [];
+      for (let d = -4; d <= 4; d++) { const r = side(j + d, s); if (r) near.push((r[0] + r[1]) / 2); }
+      const c = j === y.crotch ? (s ? cx + 1 + hT : cx - 1 - hT) : near.reduce((u, v) => u + v, 0) / near.length;
+      const t = (j - y.crotch) / Math.max(1, hem - y.crotch);
+      let h = sc === 'short_bermuda' ? hT + (wide ? 1 : 0) : legHalf(coupe, t, hT, hK, hA) + (opts.ampleur || 0);
+      if (sc === 'jogging' && hem - j < 3 && coupe !== 'large') h = hA + 1; // revers élastique à la cheville
+      const skin = side(j, s) || ankle;
+      let a = Math.min(Math.round(c - h), skin[0] - (coupe === 'ajustee' ? 0 : 1));
+      let b = Math.max(Math.round(c + h), skin[1] + (coupe === 'ajustee' ? 0 : 1));
+      // Les jambes ne se croisent pas : une colonne libre au milieu (le contour de chaque jambe s'y pose)
+      if (s) a = Math.max(a, Math.round(cx) + 1); else b = Math.min(b, Math.round(cx) - 1);
+      rows[j] = [a, b];
+    }
+    // La jambe se poursuit jusqu'à la hanche : départ à la largeur du bassin
+    rows[y.crotch] = s ? [Math.round(cx) + 1, hip[1] + eHip] : [hip[0] - eHip, Math.round(cx) - 1];
+    return { rows, thigh };
+  });
   paintRegion(map, L, (i, j) => {
     if (j < top || j > hem) return 0;
-    if (j < y.crotch) { const t = map.torso(j); return i >= t[0] - ease && i <= t[1] + ease ? 1 : 0; }
-    // Jambes : les deux segments du masque, élargis ; fuselé = aisance décroissante vers la cheville
-    const taper = g.coupe === 'fuselee' ? Math.round(((j - y.crotch) / (y.ankle - y.crotch)) * 2) : 0;
-    const e = Math.max(0, ease - taper);
-    const legs = map.legs(Math.min(j, y.ankle));
-    for (const [a, b] of legs) {
-      if (i >= a - e && i <= b + e) {
-        // Ne pas combler l'entrejambe
-        if ((a + b) / 2 < cx && i > cx - 1) return 0;
-        if ((a + b) / 2 > cx && i < cx + 1) return 0;
-        return (a + b) / 2 < cx ? 2 : 3;
-      }
-    }
-    // Jambe large au-delà du mollet : prolonge la largeur de la cuisse
-    if (sc !== 'jogging' && j > y.knee && i >= hipT[0] - ease && i <= hipT[1] + ease && Math.abs(i - cx) > 2) {
-      const above = map.legs(y.knee);
-      for (const [a, b] of above) if (i >= a - e && i <= b + e) return (a + b) / 2 < cx ? 2 : 3;
-    }
+    if (j < y.crotch) { const t = map.torso(j); return i >= t[0] - eHip && i <= t[1] + eHip ? 1 : 0; }
+    for (const s of [0, 1]) { const r = legs[s].rows[j]; if (r && i >= r[0] && i <= r[1]) return 2 + s; }
     return 0;
-  }, { motif: g.motif });
+  }, { motif: g.motif, seamFrom: y.crotch });
   const c = Math.round(cx), W = map.W;
+  // Fourche : les deux jambes se rejoignent sur quelques cellules sous l'entrejambe
+  for (let j = y.crotch; j <= y.crotch + 2; j++) force(map, L, c, j, 0, 1);
   // Ceinture du pantalon (bande + passants)
-  for (let i = 0; i < W; i++) if (L.part[(top + 1) * W + i]) set(map, L, i, top + 1, sc === 'jogging' ? (i % 2 ? 1 : 3) : 1);
-  if (sc === 'jogging') { set(map, L, c - 1, top + 2, 4); set(map, L, c + 1, top + 2, 4); set(map, L, c - 1, top + 3, 4); set(map, L, c + 1, top + 4, 4); }
+  for (let i = 0; i < W; i++) if (L.part[(top + 2) * W + i] && L.lv[(top + 2) * W + i] > 0) set(map, L, i, top + 2, sc === 'jogging' ? (i % 2 ? 1 : 3) : 1);
+  if (sc !== 'jogging') for (let i = 0; i < W; i++) if (L.lv[(top + 1) * W + i] > 0) set(map, L, i, top + 1, 3);
+  if (sc === 'jogging') { set(map, L, c - 1, top + 3, 4); set(map, L, c + 1, top + 3, 4); set(map, L, c - 1, top + 4, 4); set(map, L, c + 1, top + 5, 4); }
+  const legRow = (s, j) => legs[s].rows[j];
   if (view === 'face') {
-    if (sc !== 'jogging' && sc !== 'short_bermuda' || /chino|jean/.test(low(g))) vline(map, L, c - 1, top + 2, y.crotch - 2, 1); // braguette
-    if (sc === 'jean') for (const sgn of [-1, 1]) for (let k = 0; k < 4; k++) set(map, L, c + sgn * (8 + k), top + 2 + k, 1); // poches avant
-  } else if (sc === 'jean' || sc === 'chino_habille' || sc === 'cargo') { // poches arrière plaquées
+    if (sc !== 'jogging') { vline(map, L, c - 1, top + 3, y.crotch - 2, 1); set(map, L, c, y.crotch - 2, 1); } // braguette
+    for (const sgn of [-1, 1]) { // poches avant : en J (jean), en biais (chino, cargo…)
+      const t = map.torso(top + 3), edge = sgn < 0 ? t[0] - eHip + 1 : t[1] + eHip - 1;
+      for (let k = 0; k < 6; k++) set(map, L, edge - sgn * (sc === 'jean' ? Math.round(6 - k * k / 6) : Math.round(k * 0.6) + 2), top + 3 + k, 1);
+    }
+    if (/pliss|pince/.test(txt)) for (const sgn of [-1, 1]) vline(map, L, c + sgn * 6, top + 3, top + 9, 1); // plis
+  } else if (sc !== 'jogging') { // poches arrière plaquées
     for (const sgn of [-1, 1]) {
-      const i0 = c + sgn * 4 + (sgn < 0 ? -6 : 0);
-      for (let i = i0; i <= i0 + 6; i++) { set(map, L, i, top + 4, sc === 'jean' ? 4 : 1); set(map, L, i, top + 10, 1); }
-      for (let j = top + 4; j <= top + 10; j++) { set(map, L, i0, j, 1); set(map, L, i0 + 6, j, 1); }
+      const i0 = c + sgn * 4 + (sgn < 0 ? -7 : 0);
+      for (let i = i0; i <= i0 + 7; i++) { set(map, L, i, top + 5, sc === 'jean' ? 4 : 1); set(map, L, i, top + 12, 1); }
+      for (let j = top + 5; j <= top + 12; j++) { set(map, L, i0, j, 1); set(map, L, i0 + 7, j, 1); }
     }
   }
-  if (sc === 'cargo') for (const [a, b] of map.legs(y.crotch + 8)) { // poches latérales des cuisses
-    const outer = (a + b) / 2 < cx ? a - ease : b + ease - 4;
-    for (let j = y.crotch + 6; j <= y.crotch + 14; j++) { set(map, L, outer, j, 0); set(map, L, outer + 4, j, 0); }
-    for (let i = outer; i <= outer + 4; i++) { set(map, L, i, y.crotch + 6, 0); set(map, L, i, y.crotch + 14, 0); set(map, L, i, y.crotch + 8, 1); }
+  if (sc === 'cargo') for (const s of [0, 1]) { // poches latérales des cuisses
+    const r = legRow(s, y.crotch + 10);
+    const i0 = s ? r[1] - 6 : r[0] + 1;
+    for (let j = y.crotch + 8; j <= y.crotch + 17; j++) { set(map, L, i0, j, 0); set(map, L, i0 + 5, j, 0); }
+    for (let i = i0; i <= i0 + 5; i++) { set(map, L, i, y.crotch + 8, 0); set(map, L, i, y.crotch + 17, 0); set(map, L, i, y.crotch + 10, 1); }
   }
-  if (sc === 'chino_habille' && view === 'face') for (const [a, b] of map.legs(y.knee)) vline(map, L, Math.round((a + b) / 2), y.crotch + 2, hem - 2, 3); // pli marqué
-  // Ourlet
+  // Pli marqué (chino habillé, pantalon à pinces) ou délavé central (jean), au milieu de chaque jambe
+  for (const s of [0, 1]) for (let j = y.crotch + 4; j < hem - 2; j++) {
+    const r = legRow(s, j); if (!r) continue;
+    const m = Math.round((r[0] + r[1]) / 2);
+    if ((sc === 'chino_habille' || /pliss|pince/.test(txt)) && view === 'face') set(map, L, m, j, 3);
+    else if (sc === 'jean' && j < y.knee + 6 && L.lv[j * W + m] === 2) set(map, L, m - 1, j, 3);
+  }
+  // Ourlet, avec « cassure » du tissu sur la chaussure pour un pantalon long
   for (let i = 0; i < W; i++) {
     if (!L.part[hem * W + i]) continue;
-    if (g.ourlet === 'bord_cote' || sc === 'jogging') { set(map, L, i, hem - 1, i % 2 ? 1 : 3); set(map, L, i, hem - 2, i % 2 ? 1 : 3); }
+    if (g.ourlet === 'bord_cote' || (sc === 'jogging' && coupe !== 'large')) { set(map, L, i, hem - 1, i % 2 ? 1 : 3); set(map, L, i, hem - 2, i % 2 ? 1 : 3); }
     else if (g.ourlet === 'revers') { set(map, L, i, hem - 1, 3); set(map, L, i, hem - 2, 3); set(map, L, i, hem - 3, 1); }
     else set(map, L, i, hem - 1, 1);
   }
   return L;
 }
 
-/** Chaussures : pieds recouverts de la cheville (variable) à la semelle, semelle et détails. */
+const SEMELLE_CLAIRE = [238, 234, 225], SEMELLE_SOMBRE = [52, 40, 34], JUTE = [214, 190, 146];
+
+/**
+ * Chaussures : volume propre, plus large que le pied. Pour chaque pied, la tige part du coup de pied (ou de la cheville
+ * pour une montante), s'élargit jusqu'à l'avant-pied, puis repose sur une semelle qui déborde d'une cellule et descend
+ * sous la ligne du pied (semelle épaisse des baskets). Bout arrondi (coins de la semelle coupés). Teintes de semelle
+ * propres au type : gomme claire (baskets), cuir sombre (ville, mocassins, bottines), jute (espadrilles).
+ * Les niveaux 6 et 7 du calque désignent la semelle et son ombre (L.extra).
+ */
 function drawShoes(map, view, g) {
-  const L = layer(map), y = map.y, sc = g.sous_categorie;
-  const from = { baskets_montantes: y.ankle - 4, bottines: y.ankle - 6, mocassins: y.foot + 1, chaussures_ville: y.foot, sandales_espadrilles: y.foot }[sc] ?? y.foot - 1;
-  const feet = (j) => map.rows[j].filter(([a, b]) => b - a < map.W / 3);
+  const L = layer(map), y = map.y, sc = g.sous_categorie, txt = low(g), cx = map.cx;
+  const basket = sc === 'baskets_basses' || sc === 'baskets_montantes';
+  const espadrille = sc === 'sandales_espadrilles' && /espadrille/.test(txt);
+  const sandale = sc === 'sandales_espadrilles' && !espadrille;
+  const from = { baskets_montantes: y.ankle - 3, bottines: y.ankle - 6, mocassins: y.foot + 2, chaussures_ville: y.foot, sandales_espadrilles: y.foot + 2 }[sc] ?? y.foot - 1;
+  const soleH = basket ? 2 : espadrille ? 2 : 1; // rangées de semelle sous la ligne du pied
+  const bottom = y.sole + soleH - 1;
+  const marge = basket ? 2 : 1; // débord de la tige sur le pied
+  const sole = espadrille ? JUTE : basket ? SEMELLE_CLAIRE : SEMELLE_SOMBRE;
+  L.extra = [pack(sole), pack(shift(sole, -0.16))];
+  const seg = (j, s) => map.legs(Math.min(j, y.sole)).find(([a, b]) => (s ? (a + b) / 2 > cx : (a + b) / 2 < cx));
+  const feet = [0, 1].map((s) => {
+    // Silhouette de face : tige autour de la cheville, puis dôme de l'empeigne qui s'arrondit jusqu'à l'avant-pied,
+    // plus large que le pied de « marge » cellules ; la peau du pied reste toujours couverte.
+    const ank = seg(y.ankle, s);
+    let wMax = 0, fc = 0;
+    for (let j = y.foot; j <= y.sole; j++) { const r = seg(j, s); if (r && r[1] - r[0] + 1 >= wMax) { wMax = r[1] - r[0] + 1; fc = (r[0] + r[1]) / 2; } }
+    const hA = (ank[1] - ank[0] + 1) / 2 + 1, cA = (ank[0] + ank[1]) / 2;
+    const hF = wMax / 2 + marge;
+    const rows = {};
+    for (let j = from; j <= y.sole; j++) {
+      const t = Math.min(1, Math.max(0, (j - y.foot + 1) / Math.max(1, y.sole - y.foot - 1)));
+      const k = Math.sqrt(t); // dôme : s'élargit vite puis se stabilise
+      const c = cA + (fc - cA) * k, h = hA + (hF - hA) * k;
+      const r = seg(j, s) || ank;
+      rows[j] = [Math.min(r[0] - 1, Math.round(c - h)), Math.max(r[1] + 1, Math.round(c + h))];
+    }
+    const base = rows[y.sole];
+    for (let j = y.sole + 1; j <= bottom; j++) rows[j] = [base[0], base[1]];
+    // La semelle déborde d'une cellule de chaque côté ; bout arrondi (coins du bas coupés)
+    for (let j = y.sole - (basket ? 1 : 0); j < bottom; j++) rows[j] = [rows[j][0] - 1, rows[j][1] + 1];
+    rows[bottom] = [base[0], base[1]];
+    return rows;
+  });
   paintRegion(map, L, (i, j) => {
-    if (j < from || j > y.sole) return 0;
-    if (sc === 'sandales_espadrilles' && j < y.sole - 1 && (j - from) % 4 > 1) return 0; // brides
-    for (const [a, b] of feet(j)) if (i >= a - 1 && i <= b + 1 && map.mask[j * map.W + Math.min(map.W - 1, Math.max(0, i))] !== 2) return (a + b) / 2 < map.cx ? 1 : 2;
+    if (j < from || j > bottom) return 0;
+    for (const s of [0, 1]) {
+      const r = feet[s][j];
+      if (!r || i < r[0] || i > r[1]) continue;
+      if (sandale && j < y.sole && j > from && (j - from) % 4 > 1) return 0; // brides
+      return 1 + s;
+    }
     return 0;
   }, { motif: 'Uni' });
-  for (let i = 0; i < map.W; i++) {
-    if (!L.part[y.sole * map.W + i]) continue;
-    if (sc === 'baskets_basses' || sc === 'baskets_montantes') { set(map, L, i, y.sole - 1, 5); set(map, L, i, y.sole, 0); }
-    if (sc === 'sandales_espadrilles' && /espadrille/.test(low(g))) set(map, L, i, y.sole - 1, 5);
+  const W = map.W;
+  for (const s of [0, 1]) {
+    const rows = feet[s];
+    const mid = (j) => Math.round((rows[j][0] + rows[j][1]) / 2);
+    // Semelle : rangées du bas en teinte de semelle, liseré d'ombre au-dessus, contour conservé
+    const soleTop = y.sole - (basket ? 1 : 0);
+    for (let j = soleTop; j <= bottom; j++) for (let i = rows[j][0] + 1; i < rows[j][1]; i++) if (L.lv[j * W + i] > 0) set(map, L, i, j, j === soleTop && !espadrille ? 7 : 6);
+    if (espadrille) for (let j = soleTop; j <= bottom; j++) for (let i = rows[j][0] + 1; i < rows[j][1]; i++) if ((i + j) % 3 === 0) set(map, L, i, j, 7);
+    if (view === 'face' && !sandale) { // reflet sur le dessus de l'empeigne
+      const j = Math.min(y.sole - 2, y.foot + 4);
+      if (rows[j]) { set(map, L, rows[j][0] + 2, j, 3); set(map, L, rows[j][0] + 3, j, 3); set(map, L, rows[j][0] + 2, j + 1, 3); }
+    }
+    if (view === 'face') {
+      if (basket) { // laçage sur la languette : œillets clairs alternés
+        for (let j = Math.max(from + 1, y.foot - (sc === 'baskets_montantes' ? 8 : 0)); j < y.foot + 4; j += 2) { set(map, L, mid(j) - 1, j, 3); set(map, L, mid(j) + 1, j, 3); set(map, L, mid(j), j + 1, 4); }
+        hline(map, L, rows[soleTop - 3][0] + 1, rows[soleTop - 3][1] - 1, soleTop - 3, 1); // bout renforcé
+      }
+      if (sc === 'chaussures_ville') { for (let j = y.foot + 1; j <= y.foot + 3; j++) set(map, L, mid(j), j, 1); set(map, L, mid(y.sole - 3) - 2, y.sole - 3, 3); set(map, L, mid(y.sole - 3) - 1, y.sole - 3, 3); }
+      if (sc === 'mocassins') { hline(map, L, rows[y.foot + 5][0] + 2, rows[y.foot + 5][1] - 2, y.foot + 5, 4); hline(map, L, rows[y.foot + 4][0] + 2, rows[y.foot + 4][1] - 2, y.foot + 4, 1); }
+      if (sc === 'bottines') for (let j = from + 1; j < y.foot; j++) set(map, L, s ? rows[j][1] - 1 : rows[j][0] + 1, j, 1); // élastique latéral
+    } else {
+      // Contrefort du talon et tirette
+      for (let j = y.sole - 4; j < soleTop; j++) set(map, L, mid(j), j, 1);
+      if (basket) { set(map, L, mid(from + 1), from, 5); set(map, L, mid(from + 1), from + 1, 5); }
+    }
+    if (sc === 'baskets_montantes') hline(map, L, rows[from + 1][0] + 1, rows[from + 1][1] - 1, from + 1, 3); // col rembourré
   }
-  if (view === 'face' && (sc === 'baskets_basses' || sc === 'baskets_montantes')) {
-    for (const [a, b] of feet(from + 3)) { const m = Math.round((a + b) / 2); for (let j = from + 2; j < y.sole - 3; j += 2) set(map, L, m, j, 4); }
-  }
-  if (sc === 'mocassins' && view === 'face') for (const [a, b] of feet(y.sole - 4)) hline(map, L, a + 1, b - 1, y.sole - 4, 1);
-  if (sc === 'chaussures_ville') for (const [a, b] of feet(y.sole - 2)) set(map, L, Math.round((a + b) / 2), y.sole - 2, 3);
   return L;
 }
 
@@ -527,7 +682,7 @@ export function dressView(sprite, map, view, pieces, opts = {}) {
     const L = layerOf(map, view, g, o);
     if (!L) continue;
     const pal = paletteOf(g.code_hex);
-    for (let k = 0; k < W * H; k++) if (L.lv[k] >= 0) cells[k] = pal[L.lv[k]];
+    for (let k = 0; k < W * H; k++) if (L.lv[k] >= 0) cells[k] = L.lv[k] >= 6 ? L.extra[L.lv[k] - 6] : pal[L.lv[k]];
   }
   const out = new Uint8ClampedArray(sprite.data);
   const px32 = new Uint32Array(out.buffer);

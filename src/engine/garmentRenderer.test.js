@@ -76,8 +76,9 @@ describe('habillage', () => {
         const r = cellRect(map.grid, i, j);
         if (r.x0 < 0 || r.y0 < 0 || r.x0 >= base.width || r.y0 >= base.height) continue;
         if (px(out, r.x0, r.y0).join() === px(base, r.x0, r.y0).join()) continue;
-        let near = false; // cellule modifiée : le corps doit être à moins de 4 cellules
-        for (let dj = -4; dj <= 4 && !near; dj++) for (let di = -4; di <= 4 && !near; di++) near = map.mask[(j + dj) * map.W + i + di] === 1;
+        // Cellule modifiée : le corps doit être à moins de 8 cellules (une jambe droite tombe au-delà de la cheville)
+        let near = false;
+        for (let dj = -8; dj <= 8 && !near; dj++) for (let di = -8; di <= 8 && !near; di++) near = map.mask[(j + dj) * map.W + i + di] === 1;
         if (!near) stray++;
       }
       expect(stray).toBe(0);
@@ -102,5 +103,16 @@ describe('habillage', () => {
     const a = dressView(base, maps.face, 'face', [BLAZER, JEAN, TSHIRT]);
     const b = dressView(base, maps.face, 'face', [TSHIRT, JEAN, BLAZER]);
     expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
+  });
+  it('coupes de pantalon : barrel plus large au genou qu’à l’ourlet, large plus large que slim', () => {
+    const map = maps.face, base = mannequinView(m, 'face', {});
+    const largeur = (coupe, j) => { // cellules modifiées sur la ligne j, jambe gauche
+      const out = dressView(base, map, 'face', [{ ...JEAN, coupe }]);
+      let n = 0;
+      for (let i = 0; i < Math.round(map.cx); i++) { const r = cellRect(map.grid, i, j); if (px(out, r.x0, r.y0).join() !== px(base, r.x0, r.y0).join()) n++; }
+      return n;
+    };
+    expect(largeur('barrel', map.y.knee)).toBeGreaterThan(largeur('barrel', map.y.ankle) + 3);
+    expect(largeur('large', map.y.ankle)).toBeGreaterThan(largeur('ajustee', map.y.ankle) + 6);
   });
 });

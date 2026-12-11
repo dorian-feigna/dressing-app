@@ -49,7 +49,10 @@ export const FERMETURES = opts([
   ['zip_sous_patte', 'Zip sous patte'], ['boutonnage_simple', 'Boutonnage simple'], ['boutons_pression', 'Boutons pression'],
   ['boutonnage_croise', 'Boutonnage croisé'], ['zip_asymetrique', 'Zip asymétrique'],
 ]);
-export const COUPES = opts([['ajustee', 'Ajustée'], ['droite', 'Droite'], ['ample_oversize', 'Ample / oversize'], ['fuselee', 'Fuselée']]);
+export const COUPES = opts([['ajustee', 'Ajustée / slim'], ['droite', 'Droite'], ['ample_oversize', 'Ample / oversize'], ['fuselee', 'Fuselée'],
+  ['large', 'Large (wide leg)'], ['barrel', 'Barrel (jambe arrondie)']]);
+/** Coupes propres aux pantalons : sur un haut ou une veste, elles valent « ample_oversize ». */
+const COUPES_PANTALON = ['large', 'barrel'];
 export const LONGUEURS_BUSTE = opts([['courte', 'Courte'], ['standard', 'Standard'], ['mi_longue_longue', 'Mi-longue / longue']]);
 export const OURLETS = opts([['droit', 'Droit'], ['bord_cote', 'Bord-côte'], ['revers', 'Revers'], ['fente_dos', 'Fente dos']]);
 
@@ -78,6 +81,7 @@ export function sanitizeStructure(g) {
   out.sous_categorie = valide(SOUS_CATEGORIES_TAXO[out.categorie], out.sous_categorie);
   const app = champsApplicables(out.categorie);
   for (const [k, list] of Object.entries(LISTES)) out[k] = app.includes(k) ? valide(list, out[k]) : null;
+  if (out.categorie !== 'pantalons' && COUPES_PANTALON.includes(out.coupe)) out.coupe = 'ample_oversize';
   const m = out.manches && typeof out.manches === 'object' ? out.manches : {};
   out.manches = app.includes('manches')
     ? { longueur: valide(MANCHES_LONGUEURS, m.longueur), emmanchure: valide(EMMANCHURES, m.emmanchure), poignet: valide(POIGNETS, m.poignet) }
@@ -142,7 +146,7 @@ export function taxonomieTexte() {
     `"type_col" (vestes, pulls_sweats, tshirts ; sinon null) : ${ids(TYPES_COL)}`,
     `"manches" (vestes, pulls_sweats, tshirts ; sinon null) : objet { "longueur": ${ids(MANCHES_LONGUEURS)}, "emmanchure": ${ids(EMMANCHURES)}, "poignet": ${ids(POIGNETS)} }`,
     `"fermeture" (vestes, pulls_sweats, tshirts, pantalons ; sinon null) : ${ids(FERMETURES)}`,
-    `"coupe" (vestes, pulls_sweats, tshirts, pantalons ; sinon null) : ${ids(COUPES)}`,
+    `"coupe" (vestes, pulls_sweats, tshirts, pantalons ; sinon null) : ${ids(COUPES)} — ${COUPES_PANTALON.join(' et ')} : pantalons uniquement`,
     `"longueur_buste" (vestes, pulls_sweats, tshirts ; sinon null) : ${ids(LONGUEURS_BUSTE)}`,
     `"ourlet" (vestes, pulls_sweats, tshirts, pantalons ; sinon null) : ${ids(OURLETS)}`,
   ].join('\n');

@@ -105,7 +105,7 @@ export function validForme(id, categorie) {
 }
 
 /** Coupe de la taxonomie → libellé historique utilisé par les règles de forme. */
-const COUPE_FORMES = { ajustee: 'Ajustée', droite: 'Droite', ample_oversize: 'Ample', fuselee: 'Ajustée' };
+const COUPE_FORMES = { ajustee: 'Ajustée', droite: 'Droite', ample_oversize: 'Ample', fuselee: 'Ajustée', large: 'Ample', barrel: 'Ample' };
 
 /**
  * Forme déduite localement (sans IA) de la sous-catégorie, du nom, de la matière et de la coupe.

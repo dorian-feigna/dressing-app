@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { extractMannequin, mannequinView } from './mannequinLoader.js';
-import { bodyMaps, dressView } from './garmentRenderer.js';
+import { bodyMaps, dressView, ouvertureVeste, paletteOf } from './garmentRenderer.js';
 import { cellRect } from './bodyMap.js';
 
 /** Décodeur PNG minimal (8 bits, RGB ou RGBA, non entrelacé) → { width, height, data RGBA }. */
@@ -186,6 +186,50 @@ describe('habillage', () => {
       const fin = M.shoulderY + Math.round((y.elbow - M.shoulderY) * 0.45);
       expect(modifiee(courte, base, map, M.leftArmOuterX(fin) + 1, fin)).toBe(true);
       expect(modifiee(courte, base, map, M.leftArmOuterX(fin + 1) + 1, fin + 1)).toBe(false);
+    });
+  });
+
+  describe('tombé droit et veste ouverte', () => {
+    const TEE = (coupe) => ({ ...TSHIRT, id: `tee-${coupe}`, coupe });
+    const bord = (out, base, map, j) => { // première et dernière cellule modifiée de la ligne, côté buste (hors bras)
+      const M = map.mesures;
+      let a = null, b = null;
+      for (let i = Math.round(map.cx); i > 0 && !(i <= (M.leftArmInnerX(j) ?? -1)); i--) { const r = cellRect(map.grid, i, j); if (px(out, (r.x0 + r.x1) >> 1, (r.y0 + r.y1) >> 1).join() !== px(base, (r.x0 + r.x1) >> 1, (r.y0 + r.y1) >> 1).join()) a = i; }
+      for (let i = Math.round(map.cx); i < map.W && !(i >= (M.rightArmInnerX(j) ?? map.W + 1)); i++) { const r = cellRect(map.grid, i, j); if (px(out, (r.x0 + r.x1) >> 1, (r.y0 + r.y1) >> 1).join() !== px(base, (r.x0 + r.x1) >> 1, (r.y0 + r.y1) >> 1).join()) b = i; }
+      return [a, b];
+    };
+    it('coupes droite et oversize : flancs verticaux de la taille à l’ourlet ; coupe ajustée : cintrée', () => {
+      for (const view of ['face', 'dos']) {
+        const map = maps[view], y = map.y, base = mannequinView(m, view, {});
+        for (const coupe of ['droite', 'ample_oversize']) {
+          const out = dressView(base, map, view, [TEE(coupe)]);
+          const ref = bord(out, base, map, y.waist);
+          for (let j = y.waist; j <= y.hip; j++) expect(bord(out, base, map, j)).toEqual(ref);
+        }
+        const aj = dressView(base, map, view, [TEE('ajustee')]);
+        expect(bord(aj, base, map, y.waist)[0]).toBeGreaterThan(bord(aj, base, map, y.hip)[0]);
+      }
+    });
+    it('veste ouverte : ouverture droite et transparente du col à l’ourlet, sans pont de col, bords continus', () => {
+      const map = maps.face, base = mannequinView(m, 'face', {});
+      const { openLeftX, openRightX } = ouvertureVeste(map);
+      const dessous = dressView(base, map, 'face', [TSHIRT]);
+      for (const type_col of ['montant', 'roule', 'mao', 'capuche', 'revers_crante', 'revers_pointe', 'chale', 'chemise_francais', 'rond']) {
+        const veste = { ...BLAZER, id: `veste-${type_col}`, type_col, fermeture: 'zip_integral', code_hex: '#3A4A3A' };
+        const out = dressView(base, map, 'face', [TSHIRT, veste], { vesteOuverte: true });
+        const contour = px({ data: new Uint8ClampedArray(new Uint32Array([paletteOf(veste.code_hex)[0]]).buffer), width: 1 }, 0, 0).join();
+        const cell = (s, i, j) => { const r = cellRect(map.grid, i, j); return px(s, (r.x0 + r.x1) >> 1, (r.y0 + r.y1) >> 1).join(); };
+        // Haut de chaque bord : première ligne où le bord porte le contour de la veste
+        const haut = (i) => { for (let j = 0; j < map.H; j++) if (cell(out, i, j) === contour) return j; return -1; };
+        const hL = haut(openLeftX), hR = haut(openRightX);
+        expect(hL).toBeGreaterThan(0);
+        expect(hR).toBe(hL); // bords symétriques
+        const ourlet = map.y.crotch - 1; // veste standard : ourlet au-dessus de l'entrejambe
+        for (let j = 0; j < map.H; j++) {
+          for (let i = openLeftX + 1; i < openRightX; i++) expect(cell(out, i, j)).toBe(cell(dessous, i, j)); // rien dans l'ouverture
+          if (j >= hL && j < ourlet - 1) { expect(cell(out, openLeftX, j)).toBe(contour); expect(cell(out, openRightX, j)).toBe(contour); }
+        }
+      }
     });
   });
 });

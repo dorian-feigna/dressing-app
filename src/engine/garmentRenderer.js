@@ -120,7 +120,8 @@ function sleeveEnd(map, g) {
   if (g.sous_categorie === 'pull_sans_manches') return null;
   switch (g.manches?.longueur) {
     case 'sans_manches': return null;
-    case 'courtes': return y.shoulder + Math.round((y.elbow - y.shoulder) * 0.45); // mi-biceps
+    case 'courtes': // mi-biceps ; un t-shirt oversize descend un peu plus bas (55 %)
+      return y.shoulder + Math.round((y.elbow - y.shoulder) * (g.categorie === 'tshirts' && g.coupe === 'ample_oversize' ? 0.55 : 0.45));
     case 'trois_quarts': return y.elbow + Math.round((y.wrist - y.elbow) * 0.5); // mi-avant-bras
     default: return y.wrist; // longues : au poignet, mains visibles
   }
@@ -152,9 +153,31 @@ function margeHaut(g) {
   return g.categorie === 'tshirts' ? lo : hi;
 }
 
+/** Coupes et pièces à tombé vertical droit : tout sauf « ajustee », et toujours blousons, surchemises, doudounes, manteaux. */
+const TOMBE_DROIT = ['blouson_bomber', 'surchemise', 'veste_jean_cuir', 'doudoune', 'manteau_trench_parka'];
+const tombeDroit = (g) => g.coupe !== 'ajustee' || TOMBE_DROIT.includes(g.sous_categorie);
+
+/** Demi-largeur de l'encolure (cellules) : demi-cou + 1. */
+const demiCou = (map) => Math.round((map.mesures.neckRightX(map.y.neck) - map.mesures.neckLeftX(map.y.neck)) / 2) + 1;
+
+/**
+ * Veste ouverte (vue Face) : colonnes des deux bords intérieurs des pans, constantes du haut du col à l'ourlet.
+ * L'ouverture transparente est ]openLeftX, openRightX[ : la largeur du cou plus une cellule de chaque côté, pour
+ * laisser voir le cou et le col du vêtement porté dessous ; openLeftX et openRightX portent le contour de 1 cellule.
+ */
+export function ouvertureVeste(map) {
+  const c = Math.round(map.cx), h = demiCou(map) + 1;
+  return { openLeftX: c - h, openRightX: c + h };
+}
+
 /**
  * Tracé d'un haut sous l'aisselle, ligne par ligne, à partir des mensurations du mannequin (map.mesures) :
- *  • buste : bords du torse + marge ;
+ *  • buste, coupe ajustée : bords du torse ligne par ligne + marge (cintrage à la taille) ;
+ *  • buste, tombé droit (tombeDroit) : deux verticales bustLeftX / bustRightX, du point le plus large entre la
+ *    poitrine (armpitY) et le haut des hanches (hipY), marge comprise, de l'aisselle à l'ourlet. Là où le bras pend
+ *    contre le buste, le flanc s'arrête à une cellule du bras (vide conservé) ; dès que le bras s'écarte, la
+ *    verticale reprend. Si une main passe plus près que la verticale, toute la verticale recule d'autant : elle
+ *    reste droite, sans encoche ;
  *  • manches : bords extérieur et intérieur du bras ; extérieur + marge, jamais au-delà de l'aplomb des mains ;
  *  • vide entre bras et buste (fond transparent) : conservé sur toute sa hauteur. Si le vide mesure n cellules, la
  *    manche prend au plus 1 cellule de ce côté (si n ≥ 3) et le flanc du buste le reste moins 1 : au moins une
@@ -163,7 +186,7 @@ function margeHaut(g) {
  *    commence juste après : couture d'une cellule, comme sur le mannequin.
  * @returns { [j]: { body: [a, b], sleeves: [[a, b] | null, [a, b] | null] } }
  */
-function topRows(map, m, mBras, sEnd, last, flare) {
+function topRows(map, m, mBras, sEnd, last, flare, droit, hem = last) {
   const y = map.y, M = map.mesures, out = {};
   const jt = (j) => Math.min(j, y.crotch - 1);
   // Lissage du bord extérieur du bras : ligne courante et suivante (le bras s'élargit vers le bas), sans dépasser la marge
@@ -186,6 +209,7 @@ function topRows(map, m, mBras, sEnd, last, flare) {
       return { inner: reserve, limite: s ? inner - reserve - 2 : inner + reserve + 2 };
     });
     const e = m + flare(j);
+    row.flanc = flanc;
     row.body = [
       flanc[0].limite == null ? tL - e : Math.max(tL - e, flanc[0].limite),
       flanc[1].limite == null ? tR + e : Math.min(tR + e, flanc[1].limite),
@@ -197,6 +221,27 @@ function topRows(map, m, mBras, sEnd, last, flare) {
       if (Number.isFinite(oR) && Number.isFinite(iR)) row.sleeves[1] = [iR - flanc[1].inner, Math.min(handR, oR + mBras)];
     }
     out[j] = row;
+  }
+  if (droit) {
+    const bustLeftX = Math.min(M.torsoLeftX(y.armpit), M.torsoLeftX(jt(y.hip))) - m;
+    const bustRightX = Math.max(M.torsoRightX(y.armpit), M.torsoRightX(jt(y.hip))) + m;
+    const js = Object.keys(out).map(Number).sort((a, b) => a - b);
+    // Verticale de chaque côté : à partir de la première ligne où le bras laisse la place (jA), elle recule
+    // au besoin jusqu'à la limite la plus contraignante (main près de la hanche) pour rester une seule droite.
+    const X = [bustLeftX, bustRightX];
+    for (const s of [0, 1]) {
+      const libre = (j) => { const l = out[j].flanc[s].limite; return l == null || (s ? l >= X[s] : l <= X[s]); };
+      const jA = js.find(libre);
+      if (jA == null) continue;
+      for (const j of js) {
+        const l = out[j].flanc[s].limite;
+        if (j >= jA && j <= hem && l != null) X[s] = s ? Math.min(X[s], l) : Math.max(X[s], l);
+      }
+    }
+    for (const j of js) {
+      const f = out[j].flanc;
+      out[j].body = [f[0].limite == null ? X[0] : Math.max(X[0], f[0].limite), f[1].limite == null ? X[1] : Math.min(X[1], f[1].limite)];
+    }
   }
   return out;
 }
@@ -213,16 +258,19 @@ function drawTop(map, view, g, opts) {
   const hem = hemY(map, g, opts) + (opts.longueur || 0);
   const sEnd = sleeveEnd(map, g);
   const col = g.type_col || 'rond';
-  const hw = Math.round((M.neckRightX(y.neck) - M.neckLeftX(y.neck)) / 2) + 1;
+  const hw = demiCou(map);
   const top0 = ['montant', 'roule', 'mao'].includes(col) && view === 'face' ? y.neck + 2 : y.neckBase;
   const open = g.categorie === 'vestes' && opts.vesteOuverte && view === 'face';
-  const flare = (j) => (j > y.hip ? Math.round((j - y.hip) * (g.sous_categorie === 'manteau_trench_parka' ? 0.18 : 0.08)) : 0);
+  const { openLeftX, openRightX } = ouvertureVeste(map);
+  const droit = tombeDroit(g);
+  // Évasement sous les hanches : seulement pour une coupe ajustée (un tombé droit reste vertical jusqu'à l'ourlet)
+  const flare = (j) => (!droit && j > y.hip ? Math.round((j - y.hip) * (g.sous_categorie === 'manteau_trench_parka' ? 0.18 : 0.08)) : 0);
   const sansManches = !sEnd;
   const courte = Boolean(sEnd) && sEnd < y.elbow;
   const mBras = courte ? 1 : m; // manche courte : ajustée autour du bras, sans évasement
   const chest = [M.torsoLeftX(y.armpit), M.torsoRightX(y.armpit)];
   const chestHalf = (chest[1] - chest[0]) / 2;
-  const rowsBas = topRows(map, m, mBras, sEnd, Math.max(hem, sEnd || 0), flare);
+  const rowsBas = topRows(map, m, mBras, sEnd, Math.max(hem, sEnd || 0), flare, droit, hem);
   const span = (j) => { const r = map.rows[j]; return r.length ? [r[0][0], r[r.length - 1][1]] : null; };
 
   paintRegion(map, L, (i, j) => {
@@ -231,9 +279,9 @@ function drawTop(map, view, g, opts) {
     // Manches sous l'aisselle (devant le buste)
     if (R) for (const side of [0, 1]) { const r = R.sleeves[side]; if (r && i >= r[0] && i <= r[1]) return 2 + side; }
     if (j < top0 || j > hem) return 0;
+    // Veste ouverte : ouverture transparente de largeur constante, du col à l'ourlet
+    if (open && i > openLeftX && i < openRightX) return 0;
     if (j - y.neckBase < neckCut(col, dx, hw, view)) return 0;
-    // Veste ouverte : les pans s'écartent de part et d'autre de l'axe (3 cellules au col, 6 à l'ourlet)
-    if (open && Math.abs(dx) <= 3 + Math.round(((j - y.neckBase) / Math.max(1, hem - y.neckBase)) * 3)) return 0;
     if (j >= y.armpit) return R && i >= R.body[0] && i <= R.body[1] ? 1 : 0;
     // Épaules : ligne du corps élargie de la marge, plus une cellule de tissu au-dessus de la peau (pente naturelle)
     const r = span(j), r1 = span(j + 1);
@@ -281,14 +329,74 @@ function drawTop(map, view, g, opts) {
     if (['chemise_francais', 'chemise_italien', 'chemise_boutonne', 'polo', 'revers_crante', 'revers_pointe', 'chale', 'mao'].includes(col)) hline(map, L, c - hw, c + hw, y.neckBase, 3);
     if (['montant', 'roule'].includes(col)) for (let j = y.neck + 2; j < y.neckBase + 1; j++) for (let i = c - hw; i <= c + hw; i++) force(map, L, i, j, col === 'roule' && i % 2 ? 1 : 2);
     if (col === 'capuche') drawHoodBack(map, L, c, hw);
+  } else if (open) {
+    drawCollarOpen(map, L, col, openLeftX, openRightX);
   } else {
     drawCollarFace(map, L, col, c, hw, g);
   }
 
   // ---- Fermeture (face) et détails de sous-catégorie
-  if (view === 'face') drawClosure(map, L, g, c, hem, open, col);
+  if (view === 'face') drawClosure(map, L, g, c, hem, open, col, openLeftX, openRightX);
   drawSubDetails(map, L, view, g, c, hem, hw, open);
+  if (open) bordsOuverture(map, L, openLeftX, openRightX, hem);
   return L;
+}
+
+/**
+ * Bords d'une veste ouverte : rien dans l'ouverture ]openLeftX, openRightX[ (ni col, ni fermeture, ni détail), et
+ * un contour vertical continu de 1 cellule sur openLeftX et openRightX, du haut du col (première ligne de tissu sur
+ * l'un des bords) jusqu'à l'ourlet, bord-côte compris.
+ */
+function bordsOuverture(map, L, oL, oR, hem) {
+  const W = map.W;
+  for (let j = 0; j <= hem; j++) for (let i = oL + 1; i < oR; i++) erase(map, L, i, j);
+  let haut = hem;
+  for (let j = 0; j <= hem && haut === hem; j++) if (L.part[j * W + oL] || L.part[j * W + oR]) haut = j;
+  for (let j = haut; j <= hem; j++) { force(map, L, oL, j, 0, L.part[j * W + oL] || 1); force(map, L, oR, j, 0, L.part[j * W + oR] || 1); }
+}
+
+/**
+ * Col d'une veste ouverte (vue Face) : deux moitiés indépendantes, posées à l'extérieur de l'ouverture, jamais
+ * reliées au centre (le contour vertical des bords est tracé ensuite par bordsOuverture).
+ *  • montant, roulé, mao, capuche : chaque moitié du col (3 cellules) se dresse contre le cou et s'arrête net sur
+ *    le bord de l'ouverture ;
+ *  • revers cranté / pointe / châle : revers clairs qui s'élargissent vers le haut (inclinés vers l'extérieur),
+ *    de la poitrine jusqu'à l'épaule ; cran ou pointe au tiers supérieur ;
+ *  • col de chemise ou polo : pointes du col rabattues vers l'extérieur, sur 5 lignes.
+ */
+function drawCollarOpen(map, L, col, oL, oR) {
+  const y = map.y, nb = y.neckBase;
+  const cote = (sgn, d) => (sgn < 0 ? oL - d : oR + d); // d-ième cellule à l'extérieur du bord
+  if (['montant', 'roule', 'mao', 'capuche'].includes(col)) {
+    const haut = col === 'mao' ? y.neck + 4 : col === 'capuche' ? y.neck + 2 : y.neck + 1;
+    const larg = col === 'capuche' ? 4 : 3;
+    for (const sgn of [-1, 1]) {
+      for (let j = haut; j <= nb; j++) {
+        // La moitié du col s'évase en descendant vers l'épaule : 1 cellule en haut, « larg » à la base
+        const w = 1 + Math.round((larg - 1) * (j - haut) / Math.max(1, nb - haut));
+        for (let d = 1; d <= w; d++) force(map, L, cote(sgn, d), j, j === haut ? 0 : col === 'roule' && d % 2 ? 1 : 2);
+        force(map, L, cote(sgn, w + 1), j, 0);
+      }
+    }
+    return;
+  }
+  const revers = ['revers_crante', 'revers_pointe', 'chale'].includes(col);
+  const chemise = ['chemise_francais', 'chemise_italien', 'chemise_boutonne', 'polo'].includes(col);
+  if (!revers && !chemise) return;
+  const wTop = revers ? 4 : 3;
+  const depth = revers ? Math.max(6, Math.round((y.chest - nb) * 0.9)) : 5;
+  const kCran = Math.round(depth * 0.3);
+  for (const sgn of [-1, 1]) {
+    for (let d = 0; d <= wTop + 1; d++) force(map, L, cote(sgn, d), nb - 2, 0); // haut du revers / du col
+    for (let k = 0; k <= depth; k++) {
+      const j = nb - 1 + k;
+      let w = Math.max(0, Math.round(wTop * (1 - k / depth)));
+      if (col === 'revers_pointe' && (k === kCran || k === kCran - 1)) w += 1; // pointe du revers
+      for (let d = 1; d <= w; d++) force(map, L, cote(sgn, d), j, 3);
+      if (w > 0) force(map, L, cote(sgn, w + 1), j, 0); // bord extérieur incliné
+      if (col === 'revers_crante' && k === kCran && w > 1) force(map, L, cote(sgn, w), j, 0); // cran
+    }
+  }
 }
 
 function drawCollarFace(map, L, col, c, hw, g) {
@@ -356,14 +464,11 @@ function drawHoodBack(map, L, c, hw) {
   }
 }
 
-function drawClosure(map, L, g, c, hem, open, col) {
+function drawClosure(map, L, g, c, hem, open, col, oL, oR) {
   const y = map.y;
   const from = ['revers_crante', 'revers_pointe', 'chale', 'v'].includes(col) ? y.neckBase + Math.round(((map.rows[y.neck][0][1] - map.rows[y.neck][0][0]) / 2 + 1) * 1.6) + 1 : y.neckBase + 1;
-  if (open) { // bords des pans ouverts
-    for (let j = y.neckBase; j <= hem; j++) for (let i = c - 9; i <= c + 9; i++) {
-      const k = j * map.W + i;
-      if (L.part[k] && (!L.part[k - 1] || !L.part[k + 1])) L.lv[k] = g.fermeture?.startsWith('zip') ? 4 : 0;
-    }
+  if (open) { // pans ouverts : glissière visible le long des bords (le contour des bords est posé par bordsOuverture)
+    if (g.fermeture?.startsWith('zip')) for (let j = y.neckBase + 1; j < hem - 1; j++) { set(map, L, oL - 1, j, 4); set(map, L, oR + 1, j, 4); }
     return;
   }
   switch (g.fermeture) {

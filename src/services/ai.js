@@ -87,6 +87,8 @@ const CONSIGNE_STRUCTURE = `Structure du vêtement, en identifiants EXACTS de ce
 ${taxonomieTexte()}
 Règles : épaule_tombante = couture d'épaule descendue sur le bras ; raglan = couture oblique du col à l'aisselle ;
 bord_cote = bande côtelée élastique ; poignet_droit = manche coupée nette sans bord ; bord_simple = ourlet replié cousu.
+Pantalons : ajustee = slim près du corps ; fuselee = large en haut, resserré à la cheville ; droite = même largeur du genou à l'ourlet ;
+large = jambe ample et droite jusqu'au sol (wide leg) ; barrel = jambe arrondie, la plus large au genou, resserrée à l'ourlet.
 Un T-shirt sans manches ou un débardeur : categorie "tshirts", sous_categorie "tshirt", manches.longueur "sans_manches".
 Ne lis aucun prix ni étiquette de prix.`;
 

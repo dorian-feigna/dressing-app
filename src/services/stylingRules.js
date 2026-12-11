@@ -21,7 +21,7 @@ export const SEUILS = {
   vent: 30,
 };
 
-const AMPLES = ['ample', 'oversize', 'ample_oversize'];
+const AMPLES = ['ample', 'oversize', 'ample_oversize', 'large', 'barrel'];
 const TEXTURES = ['cotele', 'torsade', 'grosse maille', 'velours', 'laine bouillie', 'sherpa', 'mohair'];
 const MATIERES_CHAUDES = ['laine', 'cachemire', 'velours', 'flanelle', 'merinos', 'drap', 'sherpa', 'mohair', 'alpaga'];
 const MATIERES_FRAGILES_PLUIE = ['daim', 'suede', 'nubuck', 'toile'];

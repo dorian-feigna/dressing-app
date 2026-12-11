@@ -32,4 +32,11 @@ describe('taxonomie', () => {
     const migre = { categorie: 'tshirts', sous_categorie: '', coupe: 'droite' };
     expect(completerStructure(migre, ia)).toMatchObject({ categorie: 'pulls_sweats', sous_categorie: 'hoodie', coupe: 'ample_oversize' });
   });
+
+  it('précise la coupe ample héritée d\'un pantalon (barrel, large) et cantonne ces coupes aux pantalons', () => {
+    const pant = { categorie: 'pantalons', sous_categorie: '', coupe: 'ample_oversize', fermeture: '', ourlet: '' };
+    expect(completerStructure(pant, { categorie: 'pantalons', sous_categorie: 'chino_habille', coupe: 'barrel', fermeture: 'patte_boutons', ourlet: 'droit' }).coupe).toBe('barrel');
+    expect(completerStructure({ ...pant, coupe: 'droite' }, { categorie: 'pantalons', coupe: 'large' }).coupe).toBe('droite');
+    expect(sanitizeStructure({ categorie: 'vestes', coupe: 'barrel' }).coupe).toBe('ample_oversize');
+  });
 });

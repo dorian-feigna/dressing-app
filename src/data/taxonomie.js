@@ -164,6 +164,8 @@ export function completerStructure(g, patch) {
   const out = { categorie: base.categorie };
   out.sous_categorie = vide(base.sous_categorie) ? patch.sous_categorie : base.sous_categorie;
   for (const k of ['type_col', 'fermeture', 'coupe', 'longueur_buste', 'ourlet']) out[k] = reclasse || vide(base[k]) ? patch[k] : base[k];
+  // « ample_oversize » sur un pantalon date d'avant les coupes large / barrel : l'IA peut la préciser
+  if (out.categorie === 'pantalons' && base.coupe === 'ample_oversize' && COUPES_PANTALON.includes(patch.coupe)) out.coupe = patch.coupe;
   const m = base.manches || {}, pm = patch.manches || {};
   out.manches = { longueur: !reclasse && m.longueur ? m.longueur : pm.longueur, emmanchure: !reclasse && m.emmanchure ? m.emmanchure : pm.emmanchure, poignet: !reclasse && m.poignet ? m.poignet : pm.poignet };
   const s = sanitizeStructure({ ...base, ...out });

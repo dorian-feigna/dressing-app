@@ -3,7 +3,7 @@
 
 import { DEFAULT_PROFIL, normalizeProfil } from './profile.js';
 import { validForme } from './formes.js';
-import { COLS, LONGUEURS_PIECE, OURLETS, POIGNETS, TYPES_COL, coupeLabel, normFermeture, validDetail } from './details3d.js';
+import { CATEGORIES, SOUS_CATEGORIES_TAXO, COUPES as COUPES_TAXO, familleDe, migrerTaxonomie, sanitizeStructure } from './taxonomie.js';
 
 export const SCHEMA_VERSION = 1;
 
@@ -18,18 +18,10 @@ export const COLLECTIONS = {
 
 export const SKILL_FILE = 'styling_skill.xml';
 
-export const CATEGORIES = ['Hauts', 'Bas', 'Vestes & Manteaux', 'Chaussures', 'Accessoires', 'Ensembles'];
-
-export const SOUS_CATEGORIES = {
-  'Hauts': ['T-shirt', 'Chemise', 'Polo', 'Pull', 'Cardigan', 'Sweat', 'Débardeur', 'Blouse'],
-  'Bas': ['Pantalon', 'Jean', 'Chino', 'Cargo', 'Short', 'Jupe', 'Jogging'],
-  'Vestes & Manteaux': ['Manteau', 'Veste', 'Blazer', 'Surchemise', 'Blouson', 'Trench', 'Doudoune', 'Parka'],
-  'Chaussures': ['Derbies', 'Mocassins', 'Bottines', 'Baskets', 'Running', 'Sandales', 'Escarpins'],
-  'Accessoires': ['Écharpe', 'Bonnet', 'Ceinture', 'Sac', 'Casquette', 'Lunettes', 'Montre', 'Bijou'],
-  'Ensembles': ['Robe', 'Combinaison', 'Costume'],
-};
-
-export const COUPES = ['Ajustée', 'Droite', 'Ample', 'Oversize'];
+// Catégories, sous-catégories et coupes : identifiants de la taxonomie (data/taxonomie.js)
+export { CATEGORIES };
+export const SOUS_CATEGORIES = Object.fromEntries(Object.entries(SOUS_CATEGORIES_TAXO).map(([c, l]) => [c, l.map((o) => o.value)]));
+export const COUPES = COUPES_TAXO;
 export const SOUS_TONS = ['chaud', 'froid', 'neutre'];
 export const SAISONS = ['Printemps', 'Été', 'Automne', 'Hiver'];
 export const MOTIFS = ['Uni', 'Rayé', 'Carreaux', 'Chiné', 'Côtelé', 'Torsadé', 'Imprimé', 'Pied-de-poule', 'Fleuri'];
@@ -65,8 +57,11 @@ export function normalizeDoc(collection, raw) {
       [key]: normalizeProfil(p),
     };
   }
-  if (Array.isArray(raw)) return { ...emptyDoc(collection), [key]: raw };
-  return { schema_version: raw.schema_version ?? SCHEMA_VERSION, updated_at: raw.updated_at ?? null, ...raw, [key]: Array.isArray(raw[key]) ? raw[key] : [] };
+  const items = Array.isArray(raw) ? raw : Array.isArray(raw[key]) ? raw[key] : [];
+  // dressing.json : migration sans IA des fiches de l'ancien schéma (idempotente, conservée à la prochaine écriture)
+  const list = collection === 'dressing' ? items.map(migrerTaxonomie) : items;
+  if (Array.isArray(raw)) return { ...emptyDoc(collection), [key]: list };
+  return { schema_version: raw.schema_version ?? SCHEMA_VERSION, updated_at: raw.updated_at ?? null, ...raw, [key]: list };
 }
 
 export function nextId(prefix, items) {
@@ -82,22 +77,21 @@ export function newGarment(id, extension = 'webp') {
     id,
     nom: '',
     image_path: `./images/${id}.${extension}`,
-    categorie: 'Hauts',
+    categorie: 'tshirts',
     sous_categorie: '',
     couleur_principale: '',
     code_hex: '#808080',
     sous_ton: 'neutre',
     motif: 'Uni',
     matiere: '',
-    coupe: 'Droite',
     forme: null, // forme de base 3D (data/formes.js) ; null = déduite automatiquement
-    // Détails de construction 3D (data/details3d.js) ; '' = déduits automatiquement
-    longueur: '',
-    col: '', // ancien col détaillé (lu en repli, voir details3d.js)
-    type_col: '', // col_chemise | col_montant | col_rond | col_v | capuche | sans_col
-    ourlet: '', // droit | bord_cote | arrondi
-    fermeture: '', // zip | demi_zip | boutons | ouverte | aucune
-    poignets: '',
+    // Structure (data/taxonomie.js) : '' = à classer, null = non applicable à la catégorie
+    type_col: '',
+    manches: { longueur: '', emmanchure: '', poignet: '' },
+    fermeture: '',
+    coupe: '',
+    longueur_buste: '',
+    ourlet: '',
     saisons: [],
     formalite: 3,
     prix_achat: null,
@@ -119,17 +113,10 @@ export function newGarment(id, extension = 'webp') {
 
 /** Nettoie et contraint une fiche (valeurs IA ou saisies) aux valeurs autorisées. */
 export function sanitizeGarment(g) {
-  const out = { ...g };
-  if (!CATEGORIES.includes(out.categorie)) out.categorie = 'Hauts';
+  // Ancien schéma converti, puis catégorie, sous-catégorie et structure contraintes à la taxonomie
+  const out = sanitizeStructure(migrerTaxonomie({ ...g }));
   if (!SOUS_TONS.includes(out.sous_ton)) out.sous_ton = 'neutre';
-  out.coupe = coupeLabel(out.coupe) || 'Droite'; // accepte « ajustee » comme « Ajustée »
-  out.forme = validForme(out.forme, out.categorie);
-  out.longueur = validDetail(LONGUEURS_PIECE, out.longueur);
-  out.col = validDetail(COLS, out.col);
-  out.type_col = validDetail(TYPES_COL, out.type_col);
-  out.ourlet = validDetail(OURLETS, out.ourlet);
-  out.fermeture = normFermeture(out.fermeture);
-  out.poignets = validDetail(POIGNETS, out.poignets);
+  out.forme = validForme(out.forme, familleDe(out));
   out.saisons = Array.isArray(out.saisons) ? out.saisons.filter((s) => SAISONS.includes(s)) : [];
   const f = Number(out.formalite);
   out.formalite = Number.isFinite(f) ? Math.min(5, Math.max(1, Math.round(f))) : 3;

@@ -6,8 +6,8 @@ import { normalize } from '../lib/color.js';
 
 /** Champs structurels copiés de la source (le reste repart des valeurs par défaut d'une nouvelle pièce). */
 export const CHAMPS_STRUCTURELS = [
-  'categorie', 'sous_categorie', 'coupe', 'matiere', 'type_col', 'col', 'ourlet', 'fermeture', 'motif', 'saisons',
-  'formalite', 'forme', 'longueur', 'poignets', 'marque', 'seuil_lavage',
+  'categorie', 'sous_categorie', 'coupe', 'matiere', 'type_col', 'manches', 'ourlet', 'fermeture', 'longueur_buste', 'motif', 'saisons',
+  'formalite', 'forme', 'marque', 'seuil_lavage',
 ];
 
 /** Nom de la variante : l'ancienne couleur est remplacée dans le nom, sinon ajoutée entre parenthèses. */

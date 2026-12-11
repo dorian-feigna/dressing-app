@@ -20,6 +20,11 @@ const HANDLERS = {
     ...doc,
     vetements: doc.vetements.map((v) => (v.id === id ? { ...v, ...patch } : v)),
   }),
+  /** Plusieurs fiches en une écriture (classification par lot) : { patches: { [id]: patch } }. */
+  'garment.patchMany': (doc, { patches }) => ({
+    ...doc,
+    vetements: doc.vetements.map((v) => (patches[v.id] ? { ...v, ...patches[v.id] } : v)),
+  }),
   /**
    * Port de pièces : delta +1 ajoute un port (dernier_port = max(actuel, date)) ;
    * delta −1 retire un port et, si dernier_port correspondait à la date retirée, le recalcule

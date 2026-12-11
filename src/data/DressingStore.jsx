@@ -6,7 +6,8 @@ import { applyOp } from './operations.js';
 import { COLLECTIONS, nextId, normalizeDoc } from './schema.js';
 import { createAdapter } from './adapters/createAdapter.js';
 import { loadSettings, saveSettings, isAIReady } from '../services/settings.js';
-import { analyzeGarment } from '../services/ai.js';
+import { analyzeGarment, classifyGarment } from '../services/ai.js';
+import { completerStructure, structureIncomplete } from './taxonomie.js';
 import bundledSkill from '../styling/styling_skill.xml?raw';
 import { todayISO } from '../lib/format.js';
 
@@ -353,6 +354,62 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     }
   }, [settings, getImageUrl, dispatch, notify]);
 
+  /**
+   * « Analyser et classifier le dressing » : pièces dont la sous-catégorie ou la structure est incomplète
+   * (archivées comprises). Image réduite à 512 px JPEG 0,75 et métadonnées (nom, catégorie, matière, motif) envoyées
+   * à Gemini (modèle des Réglages puis secours). Seuls les champs vides sont complétés (completerStructure).
+   * Enregistrement par paquets de 10 fiches (une écriture localStorage + GitHub chacun) : une interruption ne perd
+   * que le paquet en cours. Arrêt à la première indisponibilité de l'IA ; relancer reprend là où il s'est arrêté.
+   */
+  const classifyAll = useCallback(async ({ signal } = {}) => {
+    if (analysisRun.current) return;
+    if (!isAIReady(settings)) { notify('Ajoute une clé Gemini dans les Réglages pour classifier le dressing.', 'error'); return; }
+    const queue = stateRef.current.dressing.vetements.filter(structureIncomplete);
+    if (!queue.length) { notify('Toutes les pièces sont déjà classées.'); return; }
+    analysisRun.current = true;
+    setAnalysis({ running: true, done: 0, total: queue.length, message: '' });
+    let patches = {}, done = 0, classees = 0;
+    const echecs = [];
+    const save = async () => {
+      const ids = Object.keys(patches);
+      if (!ids.length) return;
+      const batch = patches;
+      patches = {};
+      await dispatch({ collection: 'dressing', type: 'garment.patchMany', payload: { patches: batch, ids } });
+    };
+    try {
+      for (const g of queue) {
+        if (signal?.aborted) break;
+        try {
+          const url = await getImageUrl(g.image_path);
+          if (!url) throw new Error('image introuvable');
+          const blob = await (await fetch(url)).blob();
+          const meta = { nom: g.nom, categorie: g.categorie, matiere: g.matiere, motif: g.motif };
+          const { patch } = await classifyGarment(settings, blob, meta, { signal, onStatus: (m) => setAnalysis((a) => ({ ...a, message: m })) });
+          const current = stateRef.current.dressing.vetements.find((x) => x.id === g.id) || g;
+          patches[g.id] = completerStructure(current, patch);
+          classees++;
+        } catch (e) {
+          if (signal?.aborted) break;
+          echecs.push(`${g.nom || g.id} : ${e.message}`);
+          if (e.status === 503) break; // IA indisponible (quota, surcharge) : reprise au prochain lancement
+        }
+        done++;
+        setAnalysis((a) => ({ ...a, done, message: '' }));
+        if (Object.keys(patches).length >= 10) await save();
+        if (done < queue.length && !signal?.aborted) await new Promise((r) => setTimeout(r, 4000)); // ménage les quotas
+      }
+      await save();
+      const reste = queue.length - classees;
+      notify(`${classees} pièce(s) classée(s)${reste ? `, ${reste} restante(s) — relance pour reprendre` : ''}.${echecs.length ? ` ${echecs[echecs.length - 1]}` : ''}`, echecs.length ? 'error' : 'info');
+    } catch (e) {
+      notify(`Classification interrompue : ${e.message}`, 'error');
+    } finally {
+      analysisRun.current = false;
+      setAnalysis({ running: false, done: 0, total: 0, message: '' });
+    }
+  }, [settings, getImageUrl, dispatch, notify]);
+
   // Relance automatique, une fois par session, quelques secondes après le chargement
   const autoAnalysisDone = useRef(false);
   useEffect(() => {
@@ -430,9 +487,9 @@ export function DressingProvider({ adapter: externalAdapter, children }) {
     profil: state.profil.profil,
     garmentsById: Object.fromEntries(state.dressing.vetements.map((g) => [g.id, g])),
     pending, toasts, settings, adapter, analysis, imgVersion, syncing,
-    reload, flush, sync, notify, getImageUrl, updateSettings, dispatch, analyzePending,
+    reload, flush, sync, notify, getImageUrl, updateSettings, dispatch, analyzePending, classifyAll,
     ...actions,
-  }), [state, pending, toasts, settings, adapter, analysis, imgVersion, syncing, reload, flush, sync, notify, getImageUrl, updateSettings, dispatch, analyzePending, actions]);
+  }), [state, pending, toasts, settings, adapter, analysis, imgVersion, syncing, reload, flush, sync, notify, getImageUrl, updateSettings, dispatch, analyzePending, classifyAll, actions]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

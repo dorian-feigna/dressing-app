@@ -11,7 +11,9 @@ describe('attributs structurels', () => {
     expect(coupeLabel('OVERSIZE')).toBe('Oversize');
     expect(coupeLabel('n/a')).toBe(null);
     expect(coupeId('Ample')).toBe('ample');
-    expect(sanitizeGarment({ coupe: 'droite' }).coupe).toBe('Droite');
+    // Fiches : coupe stockée en identifiant de la taxonomie ; l'ancien libellé est migré
+    expect(sanitizeGarment({ categorie: 'tshirts', coupe: 'droite' }).coupe).toBe('droite');
+    expect(sanitizeGarment({ categorie: 'Hauts', coupe: 'Oversize' }).coupe).toBe('ample_oversize');
   });
 
   it('fermeture : variantes d’écriture acceptées, valeur inconnue → automatique', () => {

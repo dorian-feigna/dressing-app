@@ -8,6 +8,8 @@
 // Unités : fractions de la hauteur du corps (0,01 ≈ 1,8 cm pour 1,78 m).
 // Repères (L) mesurés sur le corps : neck, shoulder, waist, hip, crotch, knee, ankle, wrist.
 
+import { familleDe } from './taxonomie.js';
+
 // ------------------------------------------------------------------ longueurs
 export const LONGUEURS = {
   cheville: (L) => L.ankle - 0.008,        // pantalon cassant légèrement sur la chaussure
@@ -102,6 +104,9 @@ export function validForme(id, categorie) {
   return f && f.categorie === categorie ? id : null;
 }
 
+/** Coupe de la taxonomie → libellé historique utilisé par les règles de forme. */
+const COUPE_FORMES = { ajustee: 'Ajustée', droite: 'Droite', ample_oversize: 'Ample', fuselee: 'Ajustée' };
+
 /**
  * Forme déduite localement (sans IA) de la sous-catégorie, du nom, de la matière et de la coupe.
  * Sert aux pièces sans forme enregistrée ; l'IA ou l'utilisateur peuvent la remplacer.
@@ -109,9 +114,10 @@ export function validForme(id, categorie) {
 export function inferForme(g) {
   if (!g) return null;
   const t = `${g.sous_categorie || ''} ${g.nom || ''}`.toLowerCase();
-  const coupe = g.coupe || 'Droite';
+  const coupe = COUPE_FORMES[g.coupe] || g.coupe || 'Droite';
+  const famille = familleDe(g);
   const has = (re) => re.test(t);
-  if (g.categorie === 'Bas') {
+  if (famille === 'Bas') {
     if (has(/jupe/)) return has(/pliss/) ? 'jupe-plissee' : has(/crayon|droite|fourreau/) ? 'jupe-crayon' : 'jupe-trapeze';
     if (has(/short|bermuda/)) return 'short';
     if (has(/jogging|jogger|survêt|survet/)) return 'jogging';
@@ -125,7 +131,7 @@ export function inferForme(g) {
     if (coupe === 'Ample' || coupe === 'Oversize') return 'large';
     return 'droit';
   }
-  if (g.categorie === 'Hauts') {
+  if (famille === 'Hauts') {
     if (has(/débardeur|debardeur|marcel|tank/)) return 'debardeur';
     if (has(/capuche|hoodie/)) return 'hoodie';
     if (has(/sweat/)) return 'sweat';
@@ -144,5 +150,5 @@ export function inferForme(g) {
 
 /** Forme effective d'une pièce : enregistrée si valide, sinon déduite. */
 export function formeDe(g) {
-  return validForme(g?.forme, g?.categorie) || inferForme(g);
+  return validForme(g?.forme, familleDe(g)) || inferForme(g);
 }
